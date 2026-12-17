@@ -1,6 +1,6 @@
 # CardputerZero における Bluetooth 機器接続検証結果と既知問題
 
-本文書は、M5Stack CardputerZero 上で実施した Bluetooth 機器（キーボード・マウス・イヤホン）の接続検証結果を、別プロジェクト（`CpZ_BTHelper`）への引き継ぎ資料として取りまとめたものである。実機ログ等の一次情報で確認できた「事実」と、そこから導いた「推論・未検証事項」を明示的に区別して記載する。
+本文書は、M5Stack CardputerZero 上で実施した Bluetooth 機器（キーボード・マウス・イヤホン）の接続検証結果を、別プロジェクト（`BabyBlue`、旧称 `CpZ_BTHelper`）への引き継ぎ資料として取りまとめたものである。実機ログ等の一次情報で確認できた「事実」と、そこから導いた「推論・未検証事項」を明示的に区別して記載する。
 
 ---
 
@@ -269,12 +269,12 @@ quit
 
 ---
 
-## 6. `CpZ_BTHelper` 設計に向けた引き継ぎ事項
+## 6. `BabyBlue` 設計に向けた引き継ぎ事項
 
 1. **標準 `Settings` → `Bluetooth` 画面の限界と実用対象の見極め**:
    - 実機検証した機器のうち、BLE キーボード（`Logi K250`）および BLE マウス（`SC-Mouse1585`）はいずれも `Settings` → `Bluetooth` からの初回ペアリングに失敗した。
    - 一方で、Bluetooth オーディオ（BR/EDR イヤホン 2 機種）は HDMI 非接続・HDMICast OFF であっても再生開始時に `AVDTP Start: Connection timed out (110)` → HFP フォールバック・無音化が再現し、本体側の無線制約により実用的な再生品質を保証できないことが確定した。また BLE マウスも、必要となる HDMI/Wayland 環境下でポインタのカクつきが見られた。
-   - 以上から、`CpZ_BTHelper` は標準 `Settings` 画面に依存せず BlueZ（PTY 経由の `bluetoothctl`、`btmgmt`、`hciconfig`）を直接統制しつつ、**オーディオ専用機能（PipeWire / `pactl` / `paplay` 連携や `a2dp-sink` 強制切替）はスコープ外とし、実用性が高い BLE キーボードおよび汎用 BT 機器の登録・管理へ集中する設計**が適している。
+   - 以上から、`BabyBlue` は標準 `Settings` 画面に依存せず BlueZ（PTY 経由の `bluetoothctl`、`btmgmt`、`hciconfig`）を直接統制しつつ、**オーディオ専用機能（PipeWire / `pactl` / `paplay` 連携や `a2dp-sink` 強制切替）はスコープ外とし、実用性が高い BLE キーボードおよび汎用 BT 機器の登録・管理へ集中する設計**が適している。
 2. **`bluetoothctl` 制御の実装要件**:
    - 非対話パイプ入力では `bluetoothd` 接続前にコマンドが流れ `Failed to register agent object` となるため、**PTY セッション**でプロンプト・イベント応答を同期監視する。
    - 起動直後に `agent off` を送ると既定エージェント登録と競合し `Agent is already registered` で `NoInputNoOutput` への切替が無視される場合があるため、**`bluetoothctl --agent NoInputNoOutput`** で起動して `Agent registered` を待つ。

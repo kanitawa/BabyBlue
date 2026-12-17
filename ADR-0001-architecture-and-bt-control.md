@@ -1,10 +1,10 @@
-# ADR-0001: CpZ_BTHelper の基本アーキテクチャおよび Bluetooth 制御方式
+# ADR-0001: BabyBlue の基本アーキテクチャおよび Bluetooth 制御方式
 
 | 項目 | 内容 |
 | :--- | :--- |
 | ステータス | 採用（Accepted） |
-| 作成日 | 2026-12-16（改訂：2026-12-17、UI/UX・キー操作仕様・自動フォールバック登録方針を確定反映） |
-| 対象プロジェクト | `CpZ_BTHelper`（M5Stack CardputerZero 用 Bluetooth 接続補助アプリケーション） |
+| 作成日 | 2026-12-16（改訂：2026-12-17、アプリ名を `BabyBlue`（旧称 `CpZ_BTHelper`）へ変更） |
+| 対象プロジェクト | `BabyBlue`（M5Stack CardputerZero 用 Bluetooth 接続補助アプリケーション） |
 | 参照一次資料 | [Bluetooth機器接続検証結果と既知問題.md](./Bluetooth機器接続検証結果と既知問題.md)、`kanitawa/CpZ_ExtKB`（`README.md`、`doc/技術資料.md`、`src/cpz_extkb/tui.py`、`system/cpz-extkb.desktop`、`scripts/build_deb.sh`） |
 
 ---

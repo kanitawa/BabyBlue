@@ -1,9 +1,9 @@
-# CpZ_BTHelper 実装計画書
+# BabyBlue 実装計画書
 
 | 項目 | 内容 |
 | :--- | :--- |
-| 作成日 | 2026-12-17 |
-| 対象プロジェクト | `CpZ_BTHelper`（M5Stack CardputerZero 用 Bluetooth 接続補助 TUI アプリケーション） |
+| 作成日 | 2026-12-17（改訂：プロジェクト名を `BabyBlue` へ変更） |
+| 対象プロジェクト | `BabyBlue`（M5Stack CardputerZero 用 Bluetooth 接続補助 TUI アプリケーション） |
 | 準拠 ADR | [ADR-0001-architecture-and-bt-control.md](./ADR-0001-architecture-and-bt-control.md) |
 | 参照一次資料 | [Bluetooth機器接続検証結果と既知問題.md](./Bluetooth機器接続検証結果と既知問題.md)、`kanitawa/CpZ_ExtKB` |
 
@@ -41,7 +41,7 @@ M5Stack CardputerZero の内蔵 LCD（`M5CardputerZero-APPLaunch` 内蔵ター�
 `CpZ_ExtKB` の構成を踏襲し、常駐サービスを持たない簡潔なレイアウトとする。
 
 ```text
-CpZ_BTHelper/
+BabyBlue/
 ├── ADR-0001-architecture-and-bt-control.md
 ├── Bluetooth機器接続検証結果と既知問題.md
 ├── IMPLEMENTATION_PLAN.md
@@ -49,7 +49,7 @@ CpZ_BTHelper/
 ├── LICENSE
 ├── .gitignore
 ├── src/
-│   └── cpz_bthelper/
+│   └── babyblue/
 │       ├── __init__.py          # __version__ 定義
 │       ├── models.py            # AdapterState / DeviceInfo / ActionResult 等のデータモデル
 │       ├── parsers.py           # bluetoothctl / btmgmt / hciconfig / dmesg 出力パーサ
@@ -58,8 +58,8 @@ CpZ_BTHelper/
 │       ├── tui.py               # 45x10 固定画面描画・画面遷移・キー入力処理
 │       └── cli.py               # エントリポイント（端末 raw モード・起動時 SC ガード・終了時復帰）
 ├── system/
-│   ├── cpz-bthelper.desktop     # APPLaunch デスクトップエントリ（Terminal=true）
-│   └── bthelper_100.png         # 100x100 RGBA PNG アイコン
+│   ├── babyblue.desktop         # APPLaunch デスクトップエントリ（Terminal=true）
+│   └── babyblue_100.png         # 100x100 RGBA PNG アイコン
 ├── scripts/
 │   ├── build_deb.sh             # Architecture: all の .deb パッケージビルドスクリプト
 │   └── generate_icon.py         # 100x100 PNG アイコン生成スクリプト（標準ライブラリ zlib/struct）
@@ -69,14 +69,14 @@ CpZ_BTHelper/
     └── test_tui_logic.py        # キー入力（ZXCF / Esc長押し）・画面描画幅（45桁x10行）テスト
 ```
 
-### Debian パッケージ（`cpz-bthelper`、`Architecture: all`）配置先
+### Debian パッケージ（`babyblue`、`Architecture: all`）配置先
 | 配置先パス | 役割 |
 | :--- | :--- |
-| `/usr/lib/cpz-bthelper/cpz_bthelper/*.py` | アプリケーション本体モジュール群 |
-| `/usr/bin/cpz-bthelper-tui` | 起動ラッパー（`PYTHONPATH=/usr/lib/cpz-bthelper python3 -m cpz_bthelper.cli`） |
-| `/usr/share/APPLaunch/applications/cpz-bthelper.desktop` | `APPLaunch` 登録エントリ（`Name=BTHelper`、`Terminal=true`） |
-| `/usr/share/APPLaunch/share/images/bthelper_100.png` | `APPLaunch` アプリアイコン（`100 × 100` RGBA PNG） |
-| `/usr/share/doc/cpz-bthelper/copyright` | ライセンス文書 |
+| `/usr/lib/babyblue/babyblue/*.py` | アプリケーション本体モジュール群 |
+| `/usr/bin/babyblue-tui` | 起動ラッパー（`PYTHONPATH=/usr/lib/babyblue python3 -m babyblue.cli`） |
+| `/usr/share/APPLaunch/applications/babyblue.desktop` | `APPLaunch` 登録エントリ（`Name=BabyBlue`、`Terminal=true`） |
+| `/usr/share/APPLaunch/share/images/babyblue_100.png` | `APPLaunch` アプリアイコン（`100 × 100` RGBA PNG） |
+| `/usr/share/doc/babyblue/copyright` | ライセンス文書 |
 
 - `Depends`: `python3, bluez`
 - `postinst` / `postrm`: `CpZ_ExtKB` と同様のヘルパーにより稼働中ユーザーの `APPLaunch.service` を再起動してアイコンを即時反映する。
@@ -180,7 +180,7 @@ CpZ_BTHelper/
 | **Phase 1** | 基盤・データモデル・パーサ実装 | `models.py`, `parsers.py`, `tests/test_parsers.py` | 実機ログを用いた全パーサ単体テストが合格 |
 | **Phase 2** | BlueZ システム制御・PTY セッション実装 | `bt_system.py`, `bt_session.py`, `tests/test_bt_session.py` | モック・PTY テストで `pair`→`trust`→`connect` および `SC:OFF` 自動フォールバック＋`SC:ON` 復帰が合格 |
 | **Phase 3** | 45×10 TUI・キー入力（ZXCF / Esc 長押し）実装 | `tui.py`, `cli.py`, `tests/test_tui_logic.py` | 全画面の 45 桁 × 10 行制約・ZXCF ナビ・Esc 過戻り防止テストが合格 |
-| **Phase 4** | パッケージ化・ドキュメント整備 | `system/cpz-bthelper.desktop`, `bthelper_100.png`, `scripts/build_deb.sh`, `README.md`, `LICENSE`, `.gitignore` | `.deb` が正常生成され、内容物・権限が仕様通り |
+| **Phase 4** | パッケージ化・ドキュメント整備 | `system/babyblue.desktop`, `babyblue_100.png`, `scripts/build_deb.sh`, `README.md`, `LICENSE`, `.gitignore` | `.deb` が正常生成され、内容物・権限が仕様通り |
 | **Phase 5** | CardputerZero 実機導入・E2E 検証 | 実機検証ログ・必要に応じた微調整 | 実機 `APPLaunch` 上で下記 6.2 の全項目が合格 |
 
 ---
@@ -193,7 +193,7 @@ CpZ_BTHelper/
 - `tui.py`: 各画面の 45 桁 × 10 行収まり確認、`Z`/`X`/`C`/`F` キーマップ、メイン画面での `Esc` 短押し（非終了）と長押し（終了）の判定テスト。
 
 ### 6.2 CardputerZero 実機検証項目（Phase 5）
-1. `.deb` インストール後、`APPLaunch` ホーム画面に `BTHelper` アイコンが表示され、内蔵 LCD（45×10）で崩れず起動すること。
+1. `.deb` インストール後、`APPLaunch` ホーム画面に `BabyBlue` アイコンが表示され、内蔵 LCD（45×10）で崩れず起動すること。
 2. 内蔵キーボードのみで `↑`/`↓`/`←`/`→` および `F`/`X`/`Z`/`C`、`Enter`、`Esc` 復帰、メイン画面 `Esc` 長押しクリーン終了が意図通り動作すること。
 3. `Fintie Keyboard`（`EB00074`）が 1 回目の `Standard Pair (SC:ON)` のまま登録・接続・打鍵再接続できること。
 4. `Logi K250` が `Standard Pair` 失敗後に自動で `KB Safe Pair (SC:OFF)` へフォールバックし、登録・接続・即時 `SC:ON` 復帰・打鍵再接続まで完了すること。
