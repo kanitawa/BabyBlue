@@ -326,13 +326,32 @@ def parse_scan_line(line: str) -> ScanEvent | None:
     return event
 
 
-def detect_dmesg_bt_error(output: str) -> str | None:
+_HCI_NAME_RE = re.compile(r"\b(hci\d+)\b", re.IGNORECASE)
+_HCI_RESET_BOUNDARY_RE = re.compile(
+    r"(?:RTL:\s*fw version|BCM4343A2\s+'|UART\s+4343A2|HCI UART driver ver|registered new interface driver btusb)",
+    re.IGNORECASE,
+)
+
+
+def detect_dmesg_bt_error(output: str, *, adapter_name: str | None = None) -> str | None:
     """Detect known low-level Bluetooth errors from dmesg or CLI logs.
 
     Scans from the newest (bottom) line upward so the most recent failure wins.
+    When `adapter_name` (e.g. 'hci0' or 'hci1') is provided:
+    - Lines explicitly tagged for a different `hciX` controller are ignored.
+    - Scanning stops at controller initialization/reset markers for that adapter
+      so stale pre-reset errors do not linger after a successful reset.
     """
+    target = adapter_name.strip().lower() if adapter_name else None
     lines = strip_ansi(output).splitlines()
     for raw_line in reversed(lines):
+        if target is not None:
+            hci_match = _HCI_NAME_RE.search(raw_line)
+            if hci_match and hci_match.group(1).lower() != target:
+                continue
+            if _HCI_RESET_BOUNDARY_RE.search(raw_line):
+                if hci_match is None or hci_match.group(1).lower() == target:
+                    return None
         for pattern, hint in _DMESG_ERROR_PATTERNS:
             if pattern.search(raw_line):
                 return hint

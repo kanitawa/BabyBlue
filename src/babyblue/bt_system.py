@@ -101,9 +101,7 @@ def list_adapters(
     hci_all = runner(["hciconfig", "-a"], 5.0)
     buses = parse_hciconfig_buses(hci_all.stdout)
 
-    dmesg_hint = ""
-    if include_dmesg:
-        dmesg_hint = detect_dmesg_bt_error(read_recent_dmesg(runner=runner)) or ""
+    raw_dmesg = read_recent_dmesg(runner=runner) if include_dmesg else ""
 
     for adapter in adapters:
         adapter.bus = buses.get(adapter.name, "UNKNOWN")
@@ -111,8 +109,10 @@ def list_adapters(
         if is_hciconfig_hung(pageto_res.combined, pageto_res.returncode):
             adapter.hung = True
             adapter.error_hint = "HCI hang (-110): Run Reset BT"
-        elif dmesg_hint:
-            adapter.error_hint = dmesg_hint
+        elif include_dmesg:
+            dmesg_hint = detect_dmesg_bt_error(raw_dmesg, adapter_name=adapter.name)
+            if dmesg_hint:
+                adapter.error_hint = dmesg_hint
 
     return adapters
 

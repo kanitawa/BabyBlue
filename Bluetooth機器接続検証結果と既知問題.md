@@ -290,3 +290,33 @@ quit
 4. **エラー状態の可視化およびコントローラリセット機能**:
    - `CYW4343A2` の 2.4 GHz 共存負荷やカーネル制約等により、`unexpected SMP command 0x0e`、`Page Timeout (0x04)`、`Connection Timeout (0x08)`、`hci0: command 0x0408 tx timeout` / `link tx timeout` といった低層エラーが実運用上発生し得る。
    - 一般ユーザー権限で `dmesg` を参照可能（`kernel.dmesg_restrict = 0`）であるため、TUI 上でこれらを検知・案内するとともに、ハング検知時に **`modprobe -r hci_uart && modprobe hci_uart` による Bluetooth コントローラリセット機能** を提供する。
+
+---
+
+## 7. 追記：外付け USB Bluetooth アダプタおよび `BabyBlue` 実機 E2E 検証結果（2026-12-17 夕方）
+
+### 7.1 `BabyBlue` v0.1.0 による内蔵 `hci0` 実機 E2E 検証（事実）
+
+1. **BLE キーボード 2 機種および BLE マウス**:
+   - `Fintie Keyboard`（`SC:ON` のまま 3 秒で登録・接続・打鍵再接続）、`Logi K250`（自動 `SC:OFF` フォールバック → 即時 `SC:ON` 復帰 → `bluetooth.service` 再同期 → 打鍵再接続）、および `SC-Mouse1585`（`ConnectionAttemptFailed` 1 回後の自動 `SC:ON` リトライで登録・接続・Wayland 動作）の 3 機種すべてが `BabyBlue` 単体から登録・運用できた。
+   - **`btmgmt` 切替後の `bluetoothd` 再同期の必要性**: `btmgmt --index 0 power off` → `sc on` → `power on` を実行した直後に `bluetoothd` を再起動せずに BLE HID キーボードへ接続すると、`bluetoothd` が `src/service.c:service_accept() input-hog profile accept failed` および `Report Map read failed: Request attribute has encountered an unlikely error` を出力して `/dev/input/event*`（`uhid`）を生成できない事象を 2 回確認した。`SC:ON` 復帰直後に `systemctl restart bluetooth.service` を自動実行することで、手動リセットなしで即座にキー入力が開通することを実証した。
+2. **BT イヤホン同時利用および実ハングからの `[! Reset BT (hci0)]` 復帰**:
+   - 内蔵 `hci0` で `Mode: Auto` により BT イヤホン（`FS-TWSGKDA03`）を接続し、`Music` 再生および `Logi K250` メディアキーによる再生／停止・曲送りの同時動作を確認した直後、再度 `hci0` ハング（`[HCI:ERR]` 検知）が発生した。
+   - そのまま `BabyBlue` の `[! Reset BT (hci0)]`（`hci_uart` 再ロード＋`bluetooth.service` 再起動）を実行したところ、OS 再起動なしで正常復帰し再接続まで完了した。
+
+### 7.2 外付け USB Bluetooth アダプタ（TP-Link `UB4A` / 実チップ `RTL8761BU`）の検証結果（事実）
+
+| 項目 | 確認値（一次情報） |
+| :--- | :--- |
+| 製品外箱表記 | TP-Link `UB4A`（Bluetooth 4.0 Nano USB アダプター） |
+| USB ID（`lsusb`） | `2357:0604`（`TP-Link Bluetooth USB Adapter`） |
+| 実チップ・バージョン | Realtek `RTL8761BU`（`HCI/LMP Version: 5.1 (0xa)`、`Manufacturer: Realtek Semiconductor Corporation (93)`） |
+| ドライバ・ファームウェア | Linux 標準 `btusb` ＋ `rtl_bt/rtl8761bu_fw.bin` / `rtl8761bu_config.bin`（追加設定なしで自動ロード） |
+| HCI・設定状態 | `hci1`（`Bus: USB`、`E0:D3:62:EC:F7:B8`、`UP RUNNING`、`current settings: powered bondable ssp br/edr le secure-conn wide-band-speech`） |
+
+- **複数コントローラ切替および BT イヤホン・BLE マウス接続結果**:
+  - `BabyBlue` が `hci1 (USB)` と内蔵 `hci0 (UART)` の 2 台共存を自動検出し、`[Switch Adapter (hci1/hci0)]` および `[! Reset BT (hci1)]`（`btusb` 対象）を表示することを確認した。
+  - `hci0` 側のイヤホン登録を削除した上で `hci1 (USB)` 側へ切り替えてスキャン・登録・接続したところ、内蔵 `hci0` で不安定であった BT イヤホンが安定して接続・再生できることを実機で確認した。
+  - さらに、内蔵 `hci0` 経由では HDMI 接続下の Wayland（`labwc`）上で顕著なポインタのカクつきが見られた BLE マウス（`SC-Mouse1585`）についても、`hci1 (USB)` 経由では HDMI 接続下の Wayland 上で滑らかに動作することを実機で確認した。
+  - これにより、内蔵 `hci0` での BT オーディオ不安定・ハングおよび BLE マウスのポインタ応答低下の主因が、内蔵 `CYW4343A2`（2.4 GHz Wi-Fi 共用・UART 経由 HCI・本体内配置での HDMI 干渉）側の制約にあることが、外付け USB アダプタとの比較実測により裏付けられた。
+

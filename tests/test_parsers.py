@@ -343,6 +343,24 @@ class TestDmesgErrorDetector(unittest.TestCase):
 """
         self.assertIsNone(detect_dmesg_bt_error(normal))
 
+    def test_detect_dmesg_scopes_to_adapter_and_ignores_pre_reset_errors(self) -> None:
+        log = "\n".join(
+            [
+                "[17900.0] Bluetooth: hci0: command 0x0408 tx timeout",
+                "[17901.0] Bluetooth: hci0: Opcode 0x200c failed: -110",
+                "[18020.3] Bluetooth: hci0: UART 4343A2 wlbga_BU Murata Type-1YN",
+                "[18246.5] Bluetooth: hci1: RTL: fw version 0xdfc6d922",
+            ]
+        )
+        # hci0 error occurred BEFORE hci0 reset -> cleared
+        self.assertIsNone(detect_dmesg_bt_error(log, adapter_name="hci0"))
+        # hci0 error must NOT leak onto healthy hci1
+        self.assertIsNone(detect_dmesg_bt_error(log, adapter_name="hci1"))
+
+        log_after = log + "\n[18300.0] Bluetooth: hci0: unexpected SMP command 0x0e from C0:CE:78:6C:11:70\n"
+        self.assertIn("0x0e", detect_dmesg_bt_error(log_after, adapter_name="hci0") or "")
+        self.assertIsNone(detect_dmesg_bt_error(log_after, adapter_name="hci1"))
+
 
 if __name__ == "__main__":
     unittest.main()

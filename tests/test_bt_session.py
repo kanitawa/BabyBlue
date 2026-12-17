@@ -91,7 +91,8 @@ hci1:\tPrimary controller
             if cmd == "dmesg":
                 return CommandResult(
                     0,
-                    "[ 10.0] Bluetooth: hci0: unexpected SMP command 0x0e from C0:CE:78:6C:11:6D\n",
+                    "[ 10.0] Bluetooth: hci0: command 0x0408 tx timeout\n"
+                    "[ 11.0] Bluetooth: hci1: unexpected SMP command 0x0e from C0:CE:78:6C:11:6D\n",
                     "",
                 )
             return CommandResult(1, "", "unexpected")

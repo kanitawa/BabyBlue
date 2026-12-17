@@ -59,7 +59,9 @@ sudo apt remove babyblue
 
 ※ `Z` / `X` / `C` / `F` はカーソル操作専用であり、機能ショートカットには割り当てていない。
 
-## 運用ガイド：外付け USB Bluetooth ドングル利用時に内蔵 Bluetooth を恒久無効化する手順
+## 運用ガイド：外付け USB Bluetooth ドングルの併用および内蔵 Bluetooth 無効化手順
+
+外付け USB Bluetooth ドングルを接続すると、`BabyBlue` は内蔵 `hci0`（`UART`）と外付け `hci1`（`USB`）の共存を自動検出し、`[Switch Adapter (hci1/hci0)]` による操作対象切替および `btusb` 対象のコントローラリセットを提供する。実機検証では、TP-Link 製 USB アダプタ（`2357:0604` / 実チップ Realtek `RTL8761BU` BT 5.1、`btusb` 標準自動認識）を `hci1` として併用することで、内蔵 `CYW4343A2` では不安定になりやすい Bluetooth イヤホンの再生や、HDMI 接続下 Wayland 上での BLE マウス（`SC-Mouse1585`）操作も安定・滑らかに動作することを確認している。
 
 外付け USB ドングルのみを常用し、内蔵 `CYW4343A2` Bluetooth（`hci0`）を恒久的に無効化したい場合は、`/boot/firmware/config.txt` の `[all]` セクション末尾へ以下を追記して再起動する（本アプリからは設定ファイルを自動変更しない）。
 
