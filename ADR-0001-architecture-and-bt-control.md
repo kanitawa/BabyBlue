@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 | :--- | :--- |
 | ステータス | 採用（Accepted） |
-| 作成日 | 2026-12-16（改訂：2026-12-17、イヤホン・`hci0` 復帰・前提環境の実機検証結果を反映） |
+| 作成日 | 2026-12-16（改訂：2026-12-17、HDMI 非接続下での汎用接続＋AVDTP タイムアウト再現結果を踏まえオーディオ専用機能をスコープ除外） |
 | 対象プロジェクト | `CpZ_BTHelper`（M5Stack CardputerZero 用 Bluetooth 接続補助アプリケーション） |
 | 参照一次資料 | [Bluetooth機器接続検証結果と既知問題.md](./Bluetooth機器接続検証結果と既知問題.md)、`kanitawa/CpZ_ExtKB`（`README.md`、`doc/技術資料.md`、`src/cpz_extkb/tui.py`、`system/cpz-extkb.desktop`、`scripts/build_deb.sh`） |
 
@@ -33,11 +33,12 @@
 2. **BLE マウス（`SC-Mouse1585`）**:
    - `Settings` → `Bluetooth` では `Authentication Timeout` または `Page Timeout` で失敗する。
    - ペアリング待機へ入れ直すたびにアドバタイズされる MAC アドレスが変化する。
-   - `btmgmt sc off` は不要であり、既定の `secure-conn on` のまま `bluetoothctl`（`agent NoInputNoOutput`、`scan le`、`pair` → `trust` → `connect`）で接続およびスリープ復帰後の自動再接続が成立することが実機で実証済みである。
+   - `btmgmt sc off` は不要であり、既定の `secure-conn on` のまま `bluetoothctl`（`agent NoInputNoOutput`、`scan le`、`pair` → `trust` → `connect`）で接続およびスリープ復帰後の自動再接続が成立することが実機で実証済みである。ただし、Wayland（HDMI 出力）上でのポインタ動作には体感上のカクつきが見られた（直接原因は未特定）。
 3. **BR/EDR イヤホン（`FS-TWSGKDA03` および `DAISO_TWS005`、いずれも `bluetooth:v05D6p000Ad0240`）**:
-   - `Settings` → `Bluetooth` では `Remote Name Request` の `Page Timeout (0x04)` による一覧未表示や、`Trusted: no` のまま残る問題が発生した。また、既定 `pageto`（5.12 秒）では至近距離（`RSSI: -56 dBm`）でも `Page Timeout (0x04)` が発生した。
-   - HDMI 非接続・`hci0` 正常状態・`hciconfig hci0 pageto 16000`（10 秒）・`bluetoothctl` 一貫登録（`pair` → `trust` → `connect`）・`a2dp-sink` 明示切替により、`FS-TWSGKDA03` でテスト音・`M5CardputerZero-Music`・ケース出し入れ自動再接続まで正常発音（`btmon` 欠損約 5%）、`DAISO_TWS005` でも発音を確認した（ただし `DAISO_TWS005` は欠損約 39% と不安定で途切れ・無音が出やすい）。
-   - HDMI 接続中も途切れやすくなる上、**`HDMICast` を ON にしたタイミング**で `vc4-drm` の GEM DMA 確保失敗と同時に `AVDTP Suspend/Abort timed out`、`hci0: command 0x0408 tx timeout`、`hci0: link tx timeout`、`killing stalled connection` が連続発生し強制切断された。
+   - `Settings` → `Bluetooth` では `Remote Name Request` の `Page Timeout (0x04)` による一覧未表示や、`Trusted: no` のまま残る問題が発生した。
+   - HDMI 接続中も音が途切れやすく、`HDMICast` を ON にしたタイミングでは `vc4-drm` の GEM DMA 確保失敗と同時に `AVDTP Suspend/Abort timed out`、`hci0: command 0x0408 tx timeout`、`hci0: link tx timeout`、`killing stalled connection` が連続発生し強制切断された。
+   - さらに 2026-12-17 午後の切り分け検証において、**HDMI 非接続・HDMICast OFF・既定 `pageto`（5.12 秒）・未登録クリーン状態**で `FS-TWSGKDA03` をオーディオ専用処理なしの汎用 `bluetoothctl` 手順（`scan on` → `pair` → `trust` → `connect`）で登録したところ、1 回（約 12 秒）で登録・接続および自動 `a2dp-sink` / 既定 Sink 化まで成立したものの、再生開始直後に `AVDTP Start / Abort: Connection timed out (110)` および `Acquire .../sep1/fd0 returned error: org.bluez.Error.Failed` が発生して無音となり、通話用 HFP（`headset-hf-output` / mono）へ自動フォールバックし、HFP 側でも `Failure in Bluetooth audio transport` を起こした。
+   - これにより、Bluetooth オーディオの不安定さは HDMI / HDMICast 併用時に限らず、CardputerZero 本体側の無線構造（`CYW4343A2` の 2.4 GHz 共用等）に起因する制約であることが確定した。
 4. **コントローラ（`hci0`）のハング**:
    - `command 0x0408 tx timeout` 発生後に `Opcode 0x200c failed: -110` / `Opcode 0x0401 failed: -110` でスキャン不能（`org.bluez.Error.InProgress`）となるハングが実機で再発した。`btmgmt power off` および `rfkill` では復帰不能であったが、`modprobe -r hci_uart` → `modprobe hci_uart` → `bluetooth.service` 再起動で OS 再起動なしに完全復帰することを 2 回実証した。
 5. **旧 BR/EDR キーボード（`20:20:01:3F:D8:03`）**:
@@ -65,44 +66,43 @@
 
 1. **メイン画面（接続中・登録済み機器一覧）**:
    - Bluetooth アダプタの稼働状態（電源および Secure Connections 状態）、登録済み・接続中機器の一覧（接続状態・`Trusted` 状態・種別・名称、上下スクロール対応）、選択中機器の MAC アドレス等の補助情報、ステータス／エラー表示行、キーガイドを表示する。
-   - 登録済み機器を選択して `Connect`（再接続）、`Disconnect`、`Trust` 付与、`Remove`（登録解除）、およびオーディオ機器向けプロファイル確認等の操作を実行できる。
+   - 登録済み機器を選択して `Connect`（再接続）、`Disconnect`、`Trust` 付与、`Remove`（登録解除）の操作を実行でき、あわせて `hci0` コントローラリセット機能をメニューから呼び出せる。
 2. **スキャン画面**:
-   - スキャン方式（`LE` / `BR/EDR` / `Auto`）を切り替えて周辺機器を検索し、名称（未取得時は MAC アドレス）・種別・RSSI 等を一覧表示する。
+   - スキャン方式（`LE` / `Auto` 等）を切り替えて周辺機器を検索し、名称（未取得時は MAC アドレス）・種別・RSSI 等を一覧表示する。
    - ペアリング待機ごとに MAC アドレスが変化する BLE マウス等に対応するため、スキャン結果を随時更新し、最新のアドバタイズ対象を選択できるようにする。
 3. **接続・登録実行および低層エラー案内**:
-   - 検出機器の選択後に機器種別・方式に応じたペアリング手順を実行し、進捗およびエラー内容を画面内へ表示する。
+   - 検出機器の選択後に方式（BLE キーボード安全モード／標準モード）に応じたペアリング手順を実行し、進捗およびエラー内容を画面内へ表示する。
 
 ### 2.3 BlueZ 制御方式および実装言語・依存方針
 
-- 標準の `Settings` → `Bluetooth` 画面には依存せず、BlueZ が提供するコマンドラインインターフェース（`bluetoothctl`、`btmgmt`、`hciconfig`）およびコントローラ復帰用の `modprobe` / `systemctl` を直接統制する。また、オーディオプロファイルの確認・切替および簡易テスト音再生には `pactl` および `paplay` を利用する。
+- 標準の `Settings` → `Bluetooth` 画面には依存せず、BlueZ が提供するコマンドラインインターフェース（`bluetoothctl`、`btmgmt`、および `hci0` ハング検知用の `hciconfig`）とコントローラ復帰用の `modprobe` / `systemctl` のみを直接統制する。PipeWire / PulseAudio 関連コマンド（`pactl` / `paplay` 等）への依存は持たない。
 - `bluetoothctl` は非対話パイプ入力では `bluetoothd` 接続完了前にコマンドが流れ `Failed to register agent object` となること、また `scan off` 直後に `Discovering: no` を待たず `pair` を送ると `ConnectionAttemptFailed` となることが実機で判明した。したがって、`bluetoothctl` の対話操作は **Python 標準ライブラリ `pty` を用いた単一セッション制御**とし、イベント応答（`Agent registered`、`Discovering: no`、`Pairing successful` 等）を同期監視する。
 - 実装言語は **Python 3（標準ライブラリのみ）** とし、追加の `pip` パッケージへの依存を持たない構成を採用する（`CpZ_ExtKB` と同一方針）。
 
-### 2.4 機器種別に応じたペアリング手順の分岐・安全復帰およびコントローラリセット
+### 2.4 対象スコープ・ペアリング手順の分岐・安全復帰およびコントローラリセット
 
-実機検証で確立した知見に基づき、以下の制御規則を必須仕様とする。
+実機検証で確立した知見および実用性の評価に基づき、本アプリケーションの主対象を **BLE キーボード（SMP `0x0e` 回避ペアリング）および汎用 BT/BLE 機器の登録・管理** とし、以下の制御規則を必須仕様とする。
 
 1. **`pair` 先行後の `trust` 付与の徹底**:
    - 未ペアリング機器への先行 `trust` による競合（`Authentication Failure (0x05)`）を防止するため、新規登録時は**必ず `pair` の成功確認後に `trust` および `connect` を実行する**。
-2. **機器種別・方式に応じた手順分岐**:
-   - **BLE キーボード向け安全モード（SMP `0x0e` 回避）**:
+2. **ペアリング方式の分岐**:
+   - **BLE キーボード向け安全モード（SMP `0x0e` 回避・主機能）**:
      - 初回ペアリング時のみ一時的に `btmgmt power off` → `btmgmt sc off` → `btmgmt power on` を実行し、PTY 経由の `bluetoothctl` にて `agent NoInputNoOutput`（Just Works）および `scan le` を用いて `pair` → `trust` → `connect` を実行する。
      - ペアリング完了時（成功・失敗およびアプリ終了・中断時を含む）には、安全のため速やかに `btmgmt sc on` へ自動復帰させる。
-   - **BLE 標準モード（マウス等 Just Works 機種）**:
-     - 既定の `secure-conn on` を維持したまま、`agent NoInputNoOutput` および `scan le` を用いて `pair` → `trust` → `connect` を実行する。
-   - **BR/EDR・オーディオ機器モード**:
-     - 既定の `secure-conn on` を維持したまま、事前に `sudo hciconfig hci0 pageto 16000`（10 秒）を設定した上で `scan bredr` → `scan off`・`Discovering: no` 待機 → `pair` → `trust` → `connect` を実行する。
-     - WirePlumber が過去の `off` / `headset-head-unit` 状態を保持し得るため、接続後に `pactl list cards` で `Active Profile` を確認し、`a2dp-sink` が利用可能かつ未選択の場合は `pactl set-card-profile bluez_card.<MAC_U> a2dp-sink` および `pactl set-default-sink bluez_output.<MAC_U>.1` を明示実行する。
-     - 機器アクション画面から `paplay` による短いステレオテスト音再生（Python 標準ライブラリ `wave` で一時 WAV を生成・再生後削除）を実行できるようにする。
-3. **既知低層エラーの検知と可視化**:
-   - `bluetoothctl` / `btmgmt` / `hciconfig` の応答および `dmesg`（一般ユーザー参照可能）から、`unexpected SMP command 0x0e`、`Page Timeout (0x04)`、`Connection Timeout (0x08)`、`Authentication Failure (0x05)`、`AVDTP Start/Suspend timed out`、`hci0: command 0x0408 tx timeout` / `link tx timeout` 等の低層エラーを検知し、画面上のステータス領域へ原因および対処の目安を簡潔に表示する。
-4. **`hci0` ハング検知およびコントローラリセット機能**:
+   - **標準・汎用モード（BLE マウスおよびその他 BT/BLE 機器向け）**:
+     - 既定の `secure-conn on` を維持したまま、`agent NoInputNoOutput` および `scan le`（または `scan on`）を用いて `pair` → `trust` → `connect` を実行する。
+3. **Bluetooth オーディオ専用機能のスコープ除外**:
+   - `pactl` による `a2dp-sink` プロファイル強制切替・既定 Sink 設定、`paplay` / `wave` によるテスト音再生、および BR/EDR オーディオ向け `hciconfig pageto 16000` 専用調整は、本体側の無線構造制約により実用的な再生品質を保証できないため**スコープ外（非実装）**とする。
+   - オーディオ機器を標準・汎用モードで登録・接続すること自体は妨げないが、プロファイル切替や再生品質はサポート対象外とする。同様に、BLE マウスの Wayland 上におけるポインタ応答最適化も対象外とする。
+4. **既知低層エラーの検知と可視化**:
+   - `bluetoothctl` / `btmgmt` / `hciconfig` の応答および `dmesg`（一般ユーザー参照可能）から、`unexpected SMP command 0x0e`、`Page Timeout (0x04)`、`Connection Timeout (0x08)`、`Authentication Failure (0x05)`、`hci0: command 0x0408 tx timeout` / `link tx timeout` 等の低層エラーを検知し、画面上のステータス領域へ原因および対処の目安を簡潔に表示する。
+5. **`hci0` ハング検知およびコントローラリセット機能**:
    - `hciconfig hci0 pageto` の `Connection timed out (110)` や `dmesg` の `command 0x0408 tx timeout` / `failed: -110` によりコントローラハングを検知した場合、または利用者がメニューから明示選択した場合に、`sudo modprobe -r hci_uart` → 待機 → `sudo modprobe hci_uart` → 待機 → `sudo systemctl restart bluetooth.service` により OS 再起動なしで `hci0` を再初期化する機能を提供する。
 
 ### 2.5 権限前提および配布形態
 
-- `btmgmt`（`power` / `sc`）、`hciconfig`（`pageto`）、および `hci0` リセット（`modprobe` / `systemctl restart bluetooth.service`）の実行には管理者権限を要するため、`CpZ_ExtKB` と同様に、実行ユーザーがパスワードなし `sudo`（`NOPASSWD`、M5Imager 等の標準初期ユーザー環境で既定有効）を有することを前提とする。`sudo -n` が実行できない環境では処理を安全に中断し、権限不足である旨を画面へ表示する。
-- なお、`dmesg` の参照（`kernel.dmesg_restrict = 0`）および `pactl` / `paplay` の実行（`APPLaunch` 継承環境変数あり）については一般ユーザー権限で動作することを実機で確認済みである。
+- `btmgmt`（`power` / `sc`）および `hci0` リセット（`modprobe` / `systemctl restart bluetooth.service`）の実行には管理者権限を要するため、`CpZ_ExtKB` と同様に、実行ユーザーがパスワードなし `sudo`（`NOPASSWD`、M5Imager 等の標準初期ユーザー環境で既定有効）を有することを前提とする。`sudo -n` が実行できない環境では処理を安全に中断し、権限不足である旨を画面へ表示する。
+- なお、`dmesg` の参照（`kernel.dmesg_restrict = 0`）については一般ユーザー権限で動作することを実機で確認済みである。
 - 配布形態は `CpZ_ExtKB` と同様の Debian パッケージ（`Architecture: all`、`.deb`）および開発向けインストールスクリプトとする。
 
 ---
@@ -130,14 +130,19 @@
 
 - **不採用とした理由**: `command 0x0408 tx timeout` ハング状態の実機において、`btmgmt power off` は `status 0x05 (Authentication Failed)`、`rfkill block` は `Error when powering off device on rfkill (-110)` となり復帰できなかった。これに対し `modprobe -r hci_uart && modprobe hci_uart` は 2 回とも完全復帰したため、ドライバ再ロード方式を採用する。
 
+### 3.6 Bluetooth オーディオ専用制御（`a2dp-sink` 強制切替・テスト音再生等）をアプリへ組み込む案
+
+- **不採用とした理由**: 2026-12-17 午後の切り分け検証により、HDMI 非接続・HDMICast OFF のクリーン環境であっても、`FS-TWSGKDA03` の再生開始時に `AVDTP Start / Abort: Connection timed out (110)` → `Acquire .../sep1/fd0 returned error: org.bluez.Error.Failed` → HFP（mono）フォールバック・無音化が発生することが一次ログで確認された。HDMI / HDMICast 併用時の途切れ・強制切断も含め、本体側の無線制約（`CYW4343A2` の 2.4 GHz 共用等）により実用的な再生品質を保証できないため、PipeWire / `pactl` / `paplay` 連携やテスト音再生に実装・保守コストを割かない判断とした。
+
 ---
 
 ## 4. 影響・制約（Consequences）
 
 ### 4.1 正の影響
 
-- SSH 接続や手動のコマンド入力を行わず、CardputerZero 本体と内蔵キーボードのみで BLE キーボード・BLE マウス・BR/EDR 機器の登録・接続・再接続を完結できる。
+- SSH 接続や手動のコマンド入力を行わず、CardputerZero 本体と内蔵キーボードのみで BLE キーボードおよび汎用 BT/BLE 機器の登録・接続・再接続を完結できる。
 - `btmgmt sc off` の適用を BLE キーボード初回ペアリング処理中に限定し自動復帰させることで、セキュリティおよび他機器への影響を最小化できる。
+- PipeWire / `pactl` / `paplay` への依存およびオーディオ専用フローを排除することで、コードベース・テスト範囲・保守負担を大幅に簡素化できる。
 - `CpZ_ExtKB` と同一の画面仕様（45 桁 × 10 行）、依存関係（Python 3 標準ライブラリ）、および配布形式（`.deb`）を採用するため、保守および導入手順の一貫性を確保できる。
 
 ### 4.2 負の影響・留意事項
@@ -151,15 +156,13 @@
 
 ## 5. 未検証事項および後続検証・改訂への保留範囲（Deferred Items）
 
-以下の事項は現時点で実機未検証または抜本対策未確立であるため、実機確認の進展に応じて本 ADR の改訂または後続 ADR にて扱う。
+以下の事項は現時点で実機未検証または対象外であるため、実機確認の進展に応じて本 ADR の改訂または後続 ADR にて扱う。なお、オーディオ専用機能のスコープ除外に伴い、従来の「BLE キーボード＋BLE マウス＋BR/EDR イヤホン 3 機種同時接続検証」および「HDMICast 併用時の Bluetooth オーディオ対策」は本プロジェクトの対象外として保留一覧から除外した。
 
-1. **BLE キーボード＋BLE マウス＋BR/EDR イヤホンの同時接続挙動**:
-   - `CYW4343A2` の 2.4 GHz 共存下において、3 種別の Bluetooth 機器を同時接続・併用した際の安定性（入力遅延・音途切れ・切断の有無）は実機未検証である。
-2. **BLE キーボード初回登録直後の即時 `btmgmt sc on` 復帰挙動**:
+1. **BLE キーボード初回登録直後の即時 `btmgmt sc on` 復帰挙動**:
    - OS 再起動後に `secure-conn on` へ復帰した後の自動再接続は確認済みだが、ペアリング直後に OS 再起動なしで `btmgmt power off` → `sc on` → `power on` を実行した直後の自動再接続挙動は実機未検証である。
-3. **HDMICast 併用時の Bluetooth オーディオ不安定化への抜本対策**:
-   - HDMICast ON 時に `vc4-drm` GEM DMA 確保失敗と同時に `hci0: link tx timeout`・強制切断が発生することが確認されている。現時点では「Bluetooth オーディオ利用時は HDMICast OFF を推奨し、ハング発生時はコントローラリセット機能で復帰する」運用前提とする。
-4. **MITM 保護必須の BLE キーボードへの対応**:
+2. **`hci0` リセット（`hci_uart` 再ロード）直後の BLE キーボード自動再接続挙動**:
+   - `modprobe -r hci_uart && modprobe hci_uart` および `bluetooth.service` 再起動直後に、登録済み BLE キーボードが打鍵のみで自動再接続するか、追加の `connect` や待機が必要かは実機での再確認が未完である。
+3. **MITM 保護必須の BLE キーボードへの対応**:
    - `btmgmt sc off`（BLE Legacy Pairing）下での `agent DisplayOnly` によるパスキー入力の成否は実機未検証であり、対象機種での確認後に必要性を判断する。
-5. **旧 BR/EDR キーボード（`Page Timeout (0x04)`）への対応**:
+4. **旧 BR/EDR キーボード（`Page Timeout (0x04)`）への対応**:
    - 個体およびコントローラ間の相性切り分けが未完了であるため、現時点では BLE キーボードの利用を前提とする。
