@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 | :--- | :--- |
 | ステータス | 採用（Accepted） |
-| 作成日 | 2026-12-16（改訂：2026-12-17、HDMI 非接続下での汎用接続＋AVDTP タイムアウト再現結果を踏まえオーディオ専用機能をスコープ除外） |
+| 作成日 | 2026-12-16（改訂：2026-12-17、KB・マウス・イヤホン別の検証結果整理、Fintie Keyboard および Logi K250 即時 `sc on` 復帰・`--agent` 要件を反映） |
 | 対象プロジェクト | `CpZ_BTHelper`（M5Stack CardputerZero 用 Bluetooth 接続補助アプリケーション） |
 | 参照一次資料 | [Bluetooth機器接続検証結果と既知問題.md](./Bluetooth機器接続検証結果と既知問題.md)、`kanitawa/CpZ_ExtKB`（`README.md`、`doc/技術資料.md`、`src/cpz_extkb/tui.py`、`system/cpz-extkb.desktop`、`scripts/build_deb.sh`） |
 
@@ -25,24 +25,27 @@
 
 [Bluetooth機器接続検証結果と既知問題.md](./Bluetooth機器接続検証結果と既知問題.md) に記録された実機検証の結果、`M5CardputerZero-APPLaunch` 標準の `Settings` → `Bluetooth` 画面では以下の課題が確認されている。
 
-1. **BLE キーボード（Logicool `K250`）**:
-   - `Settings` → `Bluetooth` ではパスキーが画面へ表示されないまま約 3 秒後に `Authentication Canceled` で失敗する。
-   - `bluetoothctl`（`agent DisplayOnly`）で直接ペアリングを試行した場合も、対象カーネルが BLE Secure Connections の Passkey Entry 中にキーボードから送信される SMP コマンド `0x0e`（`Pairing Keypress Notification`）を `unexpected SMP command 0x0e` として拒否・破棄するため、パスキー手入力による認証が成立しない。
-   - 未ペアリング状態で先に `trust` を付与すると、`bluetoothd` の自動再接続が手動の `pair` 処理と競合し、`Authentication Failure (0x05)` で失敗する。
-   - 初回ペアリング時のみ `btmgmt sc off` とし、`bluetoothctl` の `agent NoInputNoOutput`（Just Works）で `pair` 成功後に `trust` → `connect` を行う手順により接続および OS 再起動後（`secure-conn on` 復帰後）の自動再接続が成立することが実機で実証済みである。
-2. **BLE マウス（`SC-Mouse1585`）**:
+1. **キーボード（BLE 2 機種および旧 BR/EDR 1 機種）**:
+   - **Logicool `K250`（BLE / Passkey Entry 機種）**:
+     - `Settings` → `Bluetooth` ではパスキーが画面へ表示されないまま約 3 秒後に `Authentication Canceled` で失敗する。
+     - `bluetoothctl`（`agent DisplayOnly`）で直接ペアリングを試行した場合も、対象カーネルが BLE Secure Connections の Passkey Entry 中にキーボードから送信される SMP コマンド `0x0e`（`Pairing Keypress Notification`）を `unexpected SMP command 0x0e` として拒否・破棄するため、パスキー手入力による認証が成立しない。
+     - 未ペアリング状態で先に `trust` を付与すると、`bluetoothd` の自動再接続が手動の `pair` 処理と競合し、`Authentication Failure (0x05)` で失敗する。
+     - 初回ペアリング時のみ `btmgmt sc off` とし、`bluetoothctl --agent NoInputNoOutput`（Just Works）で `pair` 成功後に `trust` → `connect` を行う手順により接続が成立し、**OS 再起動後だけでなく、OS 再起動なしで即時 `btmgmt power off` → `sc on` → `power on` へ復帰した直後も、明示 `connect` なしで数秒後の打鍵により自動再接続・入力が成立する**ことを実機で実証済みである（なお、ペアリング待機入れ直し時に MAC 末尾が変化する個体挙動も確認済み）。
+   - **`Fintie Keyboard`（SKU: `EB00074`、BLE / Just Works 許容機種）**:
+     - `btmgmt sc off` は不要であり、既定の `secure-conn on` のまま `bluetoothctl`（`agent NoInputNoOutput`、`scan le`、`pair` → `trust` → `connect`）で 1 回で登録・接続に成功し、省電力切断後の打鍵による自動再接続・入力まで正常動作することを実機で実証済みである（`0x0e` エラーなし）。
+   - **旧 BR/EDR キーボード（`20:20:01:3F:D8:03`）**:
+     - `Page Timeout (0x04)` により接続できず、回避手順は未確立である。
+2. **マウス（BLE マウス：`SC-Mouse1585`）**:
    - `Settings` → `Bluetooth` では `Authentication Timeout` または `Page Timeout` で失敗する。
    - ペアリング待機へ入れ直すたびにアドバタイズされる MAC アドレスが変化する。
    - `btmgmt sc off` は不要であり、既定の `secure-conn on` のまま `bluetoothctl`（`agent NoInputNoOutput`、`scan le`、`pair` → `trust` → `connect`）で接続およびスリープ復帰後の自動再接続が成立することが実機で実証済みである。ただし、Wayland（HDMI 出力）上でのポインタ動作には体感上のカクつきが見られた（直接原因は未特定）。
-3. **BR/EDR イヤホン（`FS-TWSGKDA03` および `DAISO_TWS005`、いずれも `bluetooth:v05D6p000Ad0240`）**:
+3. **イヤホン（BR/EDR 完全ワイヤレス 2 機種：`FS-TWSGKDA03` および `DAISO_TWS005`）**:
    - `Settings` → `Bluetooth` では `Remote Name Request` の `Page Timeout (0x04)` による一覧未表示や、`Trusted: no` のまま残る問題が発生した。
    - HDMI 接続中も音が途切れやすく、`HDMICast` を ON にしたタイミングでは `vc4-drm` の GEM DMA 確保失敗と同時に `AVDTP Suspend/Abort timed out`、`hci0: command 0x0408 tx timeout`、`hci0: link tx timeout`、`killing stalled connection` が連続発生し強制切断された。
-   - さらに 2026-12-17 午後の切り分け検証において、**HDMI 非接続・HDMICast OFF・既定 `pageto`（5.12 秒）・未登録クリーン状態**で `FS-TWSGKDA03` をオーディオ専用処理なしの汎用 `bluetoothctl` 手順（`scan on` → `pair` → `trust` → `connect`）で登録したところ、1 回（約 12 秒）で登録・接続および自動 `a2dp-sink` / 既定 Sink 化まで成立したものの、再生開始直後に `AVDTP Start / Abort: Connection timed out (110)` および `Acquire .../sep1/fd0 returned error: org.bluez.Error.Failed` が発生して無音となり、通話用 HFP（`headset-hf-output` / mono）へ自動フォールバックし、HFP 側でも `Failure in Bluetooth audio transport` を起こした。
+   - さらに 2026-12-17 午後の切り分け検証において、**HDMI 非接続・HDMICast OFF・既定 `pageto`（5.12 秒）・未登録クリーン状態**で `FS-TWSGKDA03` をオーディオ専用処理なしの汎用 `bluetoothctl` 手順（`scan on` → `pair` → `trust` → `connect`）で登録したところ、1 回（約 12 秒）で登録・接続および自動 `a2dp-sink` / 既定 Sink 化まで成立したものの、再生開始直後に `AVDTP Start / Abort: Connection timed out (110)` および `Acquire .../sep1/fd0 returned error: org.bluez.Error.Failed` が発生して無音となり、通話用 HFP（`headset-hf-output` / mono）へ自動フォールバックし、HFP 側でも `Failure in Bluetooth audio transport` および `hci0` ハングを起こした。
    - これにより、Bluetooth オーディオの不安定さは HDMI / HDMICast 併用時に限らず、CardputerZero 本体側の無線構造（`CYW4343A2` の 2.4 GHz 共用等）に起因する制約であることが確定した。
 4. **コントローラ（`hci0`）のハング**:
-   - `command 0x0408 tx timeout` 発生後に `Opcode 0x200c failed: -110` / `Opcode 0x0401 failed: -110` でスキャン不能（`org.bluez.Error.InProgress`）となるハングが実機で再発した。`btmgmt power off` および `rfkill` では復帰不能であったが、`modprobe -r hci_uart` → `modprobe hci_uart` → `bluetooth.service` 再起動で OS 再起動なしに完全復帰することを 2 回実証した。
-5. **旧 BR/EDR キーボード（`20:20:01:3F:D8:03`）**:
-   - `Page Timeout (0x04)` により接続できず、回避手順は未確立である。
+   - `command 0x0408 tx timeout` 発生後に `Opcode 0x200c failed: -110` / `Opcode 0x0401 failed: -110` でスキャン不能（`org.bluez.Error.InProgress`）となるハングが実機で再発した。`btmgmt power off` および `rfkill` では復帰不能であったが、`modprobe -r hci_uart` → `modprobe hci_uart` → `bluetooth.service` 再起動で OS 再起動なしに完全復帰することを 3 回実証した。
 
 ### 1.3 利用体験上の要件
 
@@ -76,7 +79,7 @@
 ### 2.3 BlueZ 制御方式および実装言語・依存方針
 
 - 標準の `Settings` → `Bluetooth` 画面には依存せず、BlueZ が提供するコマンドラインインターフェース（`bluetoothctl`、`btmgmt`、および `hci0` ハング検知用の `hciconfig`）とコントローラ復帰用の `modprobe` / `systemctl` のみを直接統制する。PipeWire / PulseAudio 関連コマンド（`pactl` / `paplay` 等）への依存は持たない。
-- `bluetoothctl` は非対話パイプ入力では `bluetoothd` 接続完了前にコマンドが流れ `Failed to register agent object` となること、また `scan off` 直後に `Discovering: no` を待たず `pair` を送ると `ConnectionAttemptFailed` となることが実機で判明した。したがって、`bluetoothctl` の対話操作は **Python 標準ライブラリ `pty` を用いた単一セッション制御**とし、イベント応答（`Agent registered`、`Discovering: no`、`Pairing successful` 等）を同期監視する。
+- `bluetoothctl` は非対話パイプ入力では `bluetoothd` 接続完了前にコマンドが流れ `Failed to register agent object` となること、起動直後に `agent off` を送ると既定エージェント自動登録と競合して `Agent is already registered` で `NoInputNoOutput` への切替が無視される場合があること、`scan off` 直後に `Discovering: no` を待たず `pair` を送ると `ConnectionAttemptFailed` となること、およびスキャン終了後に時間が空くと未登録デバイスが `[DEL]` で消えて `not available` となることが実機で判明した。したがって、`bluetoothctl` の対話操作は **Python 標準ライブラリ `pty` を用いた `bluetoothctl --agent NoInputNoOutput` 単一セッション制御**とし、イベント応答（`Agent registered`、`Discovering: no`、`Pairing successful` 等）を同期監視する。
 - 実装言語は **Python 3（標準ライブラリのみ）** とし、追加の `pip` パッケージへの依存を持たない構成を採用する（`CpZ_ExtKB` と同一方針）。
 
 ### 2.4 対象スコープ・ペアリング手順の分岐・安全復帰およびコントローラリセット
@@ -85,18 +88,17 @@
 
 1. **`pair` 先行後の `trust` 付与の徹底**:
    - 未ペアリング機器への先行 `trust` による競合（`Authentication Failure (0x05)`）を防止するため、新規登録時は**必ず `pair` の成功確認後に `trust` および `connect` を実行する**。
-2. **ペアリング方式の分岐**:
-   - **BLE キーボード向け安全モード（SMP `0x0e` 回避・主機能）**:
-     - 初回ペアリング時のみ一時的に `btmgmt power off` → `btmgmt sc off` → `btmgmt power on` を実行し、PTY 経由の `bluetoothctl` にて `agent NoInputNoOutput`（Just Works）および `scan le` を用いて `pair` → `trust` → `connect` を実行する。
-     - ペアリング完了時（成功・失敗およびアプリ終了・中断時を含む）には、安全のため速やかに `btmgmt sc on` へ自動復帰させる。
-   - **標準・汎用モード（BLE マウスおよびその他 BT/BLE 機器向け）**:
-     - 既定の `secure-conn on` を維持したまま、`agent NoInputNoOutput` および `scan le`（または `scan on`）を用いて `pair` → `trust` → `connect` を実行する。
-3. **Bluetooth オーディオ専用機能のスコープ除外**:
-   - `pactl` による `a2dp-sink` プロファイル強制切替・既定 Sink 設定、`paplay` / `wave` によるテスト音再生、および BR/EDR オーディオ向け `hciconfig pageto 16000` 専用調整は、本体側の無線構造制約により実用的な再生品質を保証できないため**スコープ外（非実装）**とする。
-   - オーディオ機器を標準・汎用モードで登録・接続すること自体は妨げないが、プロファイル切替や再生品質はサポート対象外とする。同様に、BLE マウスの Wayland 上におけるポインタ応答最適化も対象外とする。
-4. **既知低層エラーの検知と可視化**:
+2. **機器種別（キーボード／マウス／イヤホン）ごとの方針およびペアリング方式の分岐**:
+   - **キーボード（主対象）**:
+     - **BLE キーボード向け安全モード（SMP `0x0e` 回避、`Logi K250` 等）**: 初回ペアリング時のみ一時的に `btmgmt power off` → `btmgmt sc off` → `btmgmt power on` を実行し、PTY 経由の `bluetoothctl --agent NoInputNoOutput` および `scan le` を用いて `pair` → `trust` → `connect` を実行する。完了時（成功・失敗およびアプリ終了・中断時を含む）には速やかに `btmgmt power off` → `sc on` → `power on` へ自動復帰させる（復帰直後の打鍵による自動再接続を実機実証済み）。
+     - **標準モード（Just Works 許容機種、`Fintie Keyboard` 等）**: 既定の `secure-conn on` を維持したまま `bluetoothctl --agent NoInputNoOutput` および `scan le` で `pair` → `trust` → `connect` を実行する。
+   - **マウス（標準・汎用モードで対応、Wayland 最適化は対象外）**:
+     - 既定の `secure-conn on` を維持したまま標準モード（`scan le` → `pair` → `trust` → `connect`）で登録・再接続を行う（可変 MAC に対応）。HDMI / Wayland 上のポインタ応答のカクつき改善は対象外とする。
+   - **イヤホン（オーディオ専用機能はスコープ除外）**:
+     - `pactl` による `a2dp-sink` プロファイル強制切替・既定 Sink 設定、`paplay` / `wave` によるテスト音再生、および BR/EDR オーディオ向け `hciconfig pageto 16000` 専用調整は、本体側の無線構造制約により実用的な再生品質を保証できないため**スコープ外（非実装）**とする。標準・汎用モード（`scan on`）で登録・接続すること自体は妨げないが、プロファイル切替や再生品質はサポート対象外とする。
+3. **既知低層エラーの検知と可視化**:
    - `bluetoothctl` / `btmgmt` / `hciconfig` の応答および `dmesg`（一般ユーザー参照可能）から、`unexpected SMP command 0x0e`、`Page Timeout (0x04)`、`Connection Timeout (0x08)`、`Authentication Failure (0x05)`、`hci0: command 0x0408 tx timeout` / `link tx timeout` 等の低層エラーを検知し、画面上のステータス領域へ原因および対処の目安を簡潔に表示する。
-5. **`hci0` ハング検知およびコントローラリセット機能**:
+4. **`hci0` ハング検知およびコントローラリセット機能**:
    - `hciconfig hci0 pageto` の `Connection timed out (110)` や `dmesg` の `command 0x0408 tx timeout` / `failed: -110` によりコントローラハングを検知した場合、または利用者がメニューから明示選択した場合に、`sudo modprobe -r hci_uart` → 待機 → `sudo modprobe hci_uart` → 待機 → `sudo systemctl restart bluetooth.service` により OS 再起動なしで `hci0` を再初期化する機能を提供する。
 
 ### 2.5 権限前提および配布形態
@@ -156,13 +158,11 @@
 
 ## 5. 未検証事項および後続検証・改訂への保留範囲（Deferred Items）
 
-以下の事項は現時点で実機未検証または対象外であるため、実機確認の進展に応じて本 ADR の改訂または後続 ADR にて扱う。なお、オーディオ専用機能のスコープ除外に伴い、従来の「BLE キーボード＋BLE マウス＋BR/EDR イヤホン 3 機種同時接続検証」および「HDMICast 併用時の Bluetooth オーディオ対策」は本プロジェクトの対象外として保留一覧から除外した。
+以下の事項は現時点で実機未検証または対象外であるため、実機確認の進展に応じて本 ADR の改訂または後続 ADR にて扱う。なお、オーディオ専用機能のスコープ除外に伴い「3 機種同時接続検証」および「HDMICast 併用時の Bluetooth オーディオ対策」は対象外とし、また「BLE キーボード初回登録直後の即時 `btmgmt sc on` 復帰挙動」は 2026-12-17 午後に `Logi K250` で実証完了したため保留一覧から除外した。
 
-1. **BLE キーボード初回登録直後の即時 `btmgmt sc on` 復帰挙動**:
-   - OS 再起動後に `secure-conn on` へ復帰した後の自動再接続は確認済みだが、ペアリング直後に OS 再起動なしで `btmgmt power off` → `sc on` → `power on` を実行した直後の自動再接続挙動は実機未検証である。
-2. **`hci0` リセット（`hci_uart` 再ロード）直後の BLE キーボード自動再接続挙動**:
+1. **`hci0` リセット（`hci_uart` 再ロード）直後の BLE キーボード自動再接続挙動**:
    - `modprobe -r hci_uart && modprobe hci_uart` および `bluetooth.service` 再起動直後に、登録済み BLE キーボードが打鍵のみで自動再接続するか、追加の `connect` や待機が必要かは実機での再確認が未完である。
-3. **MITM 保護必須の BLE キーボードへの対応**:
+2. **MITM 保護必須の BLE キーボードへの対応**:
    - `btmgmt sc off`（BLE Legacy Pairing）下での `agent DisplayOnly` によるパスキー入力の成否は実機未検証であり、対象機種での確認後に必要性を判断する。
-4. **旧 BR/EDR キーボード（`Page Timeout (0x04)`）への対応**:
+3. **旧 BR/EDR キーボード（`Page Timeout (0x04)`）への対応**:
    - 個体およびコントローラ間の相性切り分けが未完了であるため、現時点では BLE キーボードの利用を前提とする。

@@ -26,7 +26,8 @@
 
 | 種別 | 検証機種（方式） | `Settings` → `Bluetooth` | カーネル `0x0e` エラー | 実機実証済みの回避策 | 残課題 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| キーボード（主） | Logicool `K250`（BLE） | 失敗（パスキー未表示で 3 秒後キャンセル） | **発生**（`unexpected SMP command 0x0e`） | 初回のみ `btmgmt sc off` ＋ `bluetoothctl`（`agent NoInputNoOutput`、`pair` 先行後に `trust`） | MITM 必須機種は未検証 |
+| キーボード（主） | Logicool `K250`（BLE） | 失敗（パスキー未表示で 3 秒後キャンセル） | **発生**（`unexpected SMP command 0x0e`） | 初回のみ `btmgmt sc off` ＋ `bluetoothctl --agent NoInputNoOutput`（`pair` 先行後に `trust`）＋即時 `sc on` 復帰で自動再接続まで実証 | MITM 必須機種は未検証 |
+| キーボード（副） | `Fintie Keyboard`（`EB00074`、BLE） | 未検証（`bluetoothctl` で直接実施） | **未発生**（`secure-conn on` のまま成功） | `sc off` 不要で `bluetoothctl`（`scan le` ＋ `agent NoInputNoOutput`、`pair` → `trust` → `connect`）で登録・自動再接続・入力成功 | 特になし |
 | キーボード（参考） | 旧個体 `20:20:01:3F:D8:03`（BR/EDR） | 失敗（`Page Timeout`） | 未到達 | 未確立（BLE キーボード推奨） | 個体・コントローラ相性切り分け未完 |
 | マウス | `SC-Mouse1585`（BLE） | 失敗（`Authentication Timeout` / `Page Timeout`） | **未発生**（`secure-conn on` のまま成功） | `sc off` 不要で `bluetoothctl`（`scan le` ＋ `agent NoInputNoOutput`、`pair` → `trust` → `connect`） | 複合 HID の副次キーボード側扱い、HDMI/Wayland 上でのポインタ動作のカクつき（原因未特定） |
 | イヤホン（主） | `FS-TWSGKDA03`（BR/EDR） | 未検証（`bluetoothctl` で直接実施） | **未発生**（`secure-conn on` のまま成功） | HDMI 非接続下で汎用 `bluetoothctl`（`pair` → `trust` → `connect`）のみで自動 `a2dp-sink` 化・発音に成功する試行あり（欠損約 5%） | **HDMI 非接続・HDMICast OFF 下でも再生開始時に `AVDTP Start timed out`→HFP フォールバック・無音化が再現**。HDMI 接続時の途切れ・HDMICast ON 時の強制切断と合わせ、本体側構造制約により実用不可 |
@@ -92,12 +93,33 @@ quit
 - **実機検証結果**:
   - パスキー入力なしで `Paired: yes` / `Bonded: yes` / `Trusted: yes` / `Connected: yes` となり、`/dev/input/event6`（`Logi K250 Keyboard`、`ID_INPUT_KEYBOARD=1`）が生成された。
   - 省電力切断後の再打鍵による自動再接続、および **OS 再起動後（`btmgmt` が既定の `secure-conn on` へ復帰した後）の自動再接続** まで正常動作を確認した。
+  - さらに 12/17 午後の追加検証において、ペアリング待機へ入れ直した個体（MAC 末尾が `11:6D` → `11:6E` へ変化）に対し **`bluetoothctl --agent NoInputNoOutput`** を用いて `sc off` 下で登録・接続した直後に、**OS 再起動なしで即時 `btmgmt power off` → `sc on` → `power on`** を実行したところ、明示 `connect` なしで数秒後の打鍵により自動再接続・キー入力（`input16` / `input17`）まで成立することを確認した。
+  - なお、`bluetoothctl` 起動直後に `agent off` → `agent NoInputNoOutput` を送ると、既定エージェントの自動登録と競合して `Agent is already registered` で無視されパスキー要求（`0x0e` エラー）が発生するレース条件も確認されたため、**`bluetoothctl --agent NoInputNoOutput`** で起動し `Agent registered` を待つ方式が必須である。
 - **【実機未検証の補足】**:
   - Just Works（`NoInputNoOutput`）を拒否し MITM 保護を必須とする BLE キーボードの場合は、`btmgmt sc off`（BLE Legacy Pairing）下で `agent DisplayOnly` を用いたパスキー入力を試す必要がある（実機未検証）。
 
 ---
 
-### 3.2 参考：旧 BR/EDR（クラシック Bluetooth）キーボード（`20:20:01:3F:D8:03`）
+### 3.2 BLE キーボード（`Fintie Keyboard` / SKU: `EB00074`、`CB:0D:23:8C:C0:BC`、`bluetooth:v0171p0422d0004`）
+
+#### 起こった事象（事実・12/17 午後）
+1. **既定の `secure-conn on` のままでの正常登録・接続**:
+   - `btmgmt sc off` を使用せず、既定の `secure-conn on` のまま、`bluetoothctl` 単一 PTY セッションで `agent NoInputNoOutput` → `scan le` → `scan off`・`Discovering: no` 待機 → `pair` → `trust` → `connect` を実行したところ、1 回で `Paired: yes` / `Bonded: yes` / `Trusted: yes` / `Connected: yes` / `WakeAllowed: yes` となった。
+   - `dmesg` に `unexpected SMP command 0x0e` 等の Bluetooth カーネルエラーは一切発生せず、`BLUETOOTH HID v0.04 Keyboard [Fintie Keyboard]` として認識された。
+2. **省電力切断後の自動再接続・入力**:
+   - 無操作により省電力切断（`Connected: no`）となった後も、打鍵により即座に自動再接続して `hid-generic`（`dmesg` 上で `input7`〜`input11` の再生成を確認）が立ち上がり、キー入力が正常に行えることを確認した。
+3. **未登録デバイスキャッシュ切れ（`[DEL]`）の挙動**:
+   - 初回スキャン終了後に時間を置いて別セッションから `pair CB:0D:23:8C:C0:BC` を実行した試行では、BlueZ の未登録キャッシュ期限切れによる `[DEL]` が発生し、`Device CB:0D:23:8C:C0:BC not available` となった。同一セッション内で検出後ただちに `scan off` → `pair` することで解消した。
+
+#### 考えられる原因と対処
+- **【一次情報で確認済み】`0x0e` エラーが発生しない理由**:
+  - Just Works（`NoInputNoOutput`）を許容する BLE キーボードは Passkey Entry（SMP `0x0e`）を使用しないため、既定の `secure-conn on` のまま正常にペアリングできる。
+- **対処方法**:
+  - `btmgmt sc off` は不要であり、BLE マウスと同一の標準手順（`secure-conn on`、`agent NoInputNoOutput`、`scan le`、`pair` → `trust` → `connect`）で登録する。
+
+---
+
+### 3.3 参考：旧 BR/EDR（クラシック Bluetooth）キーボード（`20:20:01:3F:D8:03`）
 
 #### 起こった事象（事実）
 - `Settings` → `Bluetooth` および `bluetoothctl`（`scan bredr`、ページタイムアウト延長 `pageto 16000` を含む）のいずれでも、`HCI Status: Page Timeout (0x04)` で接続できなかった。
@@ -255,10 +277,16 @@ quit
    - 以上から、`CpZ_BTHelper` は標準 `Settings` 画面に依存せず BlueZ（PTY 経由の `bluetoothctl`、`btmgmt`、`hciconfig`）を直接統制しつつ、**オーディオ専用機能（PipeWire / `pactl` / `paplay` 連携や `a2dp-sink` 強制切替）はスコープ外とし、実用性が高い BLE キーボードおよび汎用 BT 機器の登録・管理へ集中する設計**が適している。
 2. **`bluetoothctl` 制御の実装要件**:
    - 非対話パイプ入力では `bluetoothd` 接続前にコマンドが流れ `Failed to register agent object` となるため、**PTY セッション**でプロンプト・イベント応答を同期監視する。
-   - `scan off` 実行後は必ず **`Discovering: no`**（および 0.8〜1.0 秒程度の安定待機）を待ってから `pair` を開始する。
-3. **機器種別に応じたペアリング手順の分岐**:
-   - **BLE キーボード（Passkey Entry 機種、主対象）**: 初回のみ `btmgmt sc off` ＋ `agent NoInputNoOutput` ＋ `scan le` ＋ `pair` 先行後の `trust` / `connect`（完了後または再起動で `secure-conn on` へ戻す）。
-   - **標準・汎用 BT 機器（BLE マウス等）**: `secure-conn on` のまま `agent NoInputNoOutput` ＋ `scan le`（または `scan on`）＋ `pair` → `trust` → `connect`（可変 MAC に対応するためスキャン結果から都度選択）。オーディオ機器も汎用機器としての登録・接続自体は妨げないが、プロファイル制御や再生品質保証は対象外とする。
+   - 起動直後に `agent off` を送ると既定エージェント登録と競合し `Agent is already registered` で `NoInputNoOutput` への切替が無視される場合があるため、**`bluetoothctl --agent NoInputNoOutput`** で起動して `Agent registered` を待つ。
+   - `scan off` 実行後は必ず **`Discovering: no`**（および 0.8〜1.0 秒程度の安定待機）を待ってから `pair` を開始する。また、スキャン後に時間が空くと未登録デバイスが BlueZ キャッシュから `[DEL]` で消えるため、選択直後にキャッシュ不在なら短時間再スキャンを挟んで同一セッション内で `pair` を実行する。
+3. **機器種別（キーボード／マウス／イヤホン）ごとの方針**:
+   - **キーボード（主対象）**:
+     - Passkey Entry 機種（`Logi K250` 等）：初回のみ `btmgmt sc off` ＋ `bluetoothctl --agent NoInputNoOutput` ＋ `scan le` ＋ `pair` 先行後の `trust` / `connect` ＋ 即時 `btmgmt sc on` 復帰（OS 再起動なしでの打鍵自動再接続を実証済み）。
+     - Just Works 許容機種（`Fintie Keyboard` / `EB00074` 等）：`secure-conn on` のまま標準手順（`scan le` ＋ `pair` → `trust` → `connect`）で登録・自動再接続・入力を実証済み。
+   - **マウス（汎用対応・最適化は対象外）**:
+     - `SC-Mouse1585` 等の Just Works 機種は `secure-conn on` のまま標準手順で登録・再接続可能（可変 MAC に対応するためスキャン結果から都度選択）。HDMI / Wayland 上のポインタ応答のカクつき改善は対象外とする。
+   - **イヤホン（オーディオ専用機能はスコープ外）**:
+     - HDMI 非接続・HDMICast OFF 下でも `AVDTP Start: Connection timed out (110)` → HFP（mono）フォールバック・無音化および `hci0` ハングが再現したため、PipeWire / `pactl` / `paplay` 連携・`a2dp-sink` 強制切替・テスト音再生は実装しない（標準モードでの汎用登録・接続自体は妨げないがサポート対象外）。
 4. **エラー状態の可視化およびコントローラリセット機能**:
    - `CYW4343A2` の 2.4 GHz 共存負荷やカーネル制約等により、`unexpected SMP command 0x0e`、`Page Timeout (0x04)`、`Connection Timeout (0x08)`、`hci0: command 0x0408 tx timeout` / `link tx timeout` といった低層エラーが実運用上発生し得る。
    - 一般ユーザー権限で `dmesg` を参照可能（`kernel.dmesg_restrict = 0`）であるため、TUI 上でこれらを検知・案内するとともに、ハング検知時に **`modprobe -r hci_uart && modprobe hci_uart` による Bluetooth コントローラリセット機能** を提供する。
