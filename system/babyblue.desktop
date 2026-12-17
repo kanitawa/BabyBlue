@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=BabyBlue
+Exec=/usr/bin/babyblue-tui
+Terminal=true
+Icon=share/images/babyblue_100.png
+Type=Application

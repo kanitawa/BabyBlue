@@ -97,7 +97,7 @@
    - 未ペアリング機器への先行 `trust` による競合（`Authentication Failure (0x05)`）を防止するため、新規登録時は**必ず `pair` の成功確認後に `trust` および `connect` を実行する**。
 2. **機器種別（キーボード／マウス／イヤホン）ごとの方針およびペアリング方式の分岐**:
    - **キーボード（主対象）**:
-     - **BLE キーボード向け安全モード（SMP `0x0e` 回避、`Logi K250` 等）**: 初回ペアリング時のみ一時的に `btmgmt power off` → `btmgmt sc off` → `btmgmt power on` を実行し、PTY 経由の `bluetoothctl --agent NoInputNoOutput` および `scan le` を用いて `pair` → `trust` → `connect` を実行する。完了時（成功・失敗およびアプリ終了・中断時を含む）には速やかに `btmgmt power off` → `sc on` → `power on` へ自動復帰させる（復帰直後の打鍵による自動再接続を実機実証済み）。
+     - **BLE キーボード向け安全モード（SMP `0x0e` 回避、`Logi K250` 等）**: 初回ペアリング時のみ一時的に `btmgmt power off` → `btmgmt sc off` → `btmgmt power on` を実行し、PTY 経由の `bluetoothctl --agent NoInputNoOutput` および `scan le` を用いて `pair` → `trust` を実行する。完了時（成功・失敗およびアプリ終了・中断時を含む）には速やかに `btmgmt power off` → `sc on` → `power on` へ自動復帰させ、登録成功時はさらに `systemctl restart bluetooth.service` で `bluetoothd`（`input-hog` プロファイル）を再同期してから接続する（2026-12-17 の E2E 検証において、`btmgmt` による電源切替後に `bluetoothd` を再同期しない場合 `input-hog profile accept failed` / `Report Map read failed` で HID 入力が生成されない事象と、再同期により手動リセット不要で即座に入力開通する動作を実機実証済み）。
      - **標準モード（Just Works 許容機種、`Fintie Keyboard` 等）**: 既定の `secure-conn on` を維持したまま `bluetoothctl --agent NoInputNoOutput` および `scan le` で `pair` → `trust` → `connect` を実行する。
    - **マウス（標準・汎用モードで対応、Wayland 最適化は対象外）**:
      - 既定の `secure-conn on` を維持したまま標準モード（`scan le` → `pair` → `trust` → `connect`）で登録・再接続を行う（可変 MAC に対応）。HDMI / Wayland 上のポインタ応答のカクつき改善は対象外とする。
@@ -165,11 +165,9 @@
 
 ## 5. 未検証事項および後続検証・改訂への保留範囲（Deferred Items）
 
-以下の事項は現時点で実機未検証または対象外であるため、実機確認の進展に応じて本 ADR の改訂または後続 ADR にて扱う。なお、オーディオ専用機能のスコープ除外に伴い「3 機種同時接続検証」および「HDMICast 併用時の Bluetooth オーディオ対策」は対象外とし、また「BLE キーボード初回登録直後の即時 `btmgmt sc on` 復帰挙動」は 2026-12-17 午後に `Logi K250` で実証完了したため保留一覧から除外した。
+以下の事項は現時点で実機未検証または対象外であるため、実機確認の進展に応じて本 ADR の改訂または後続 ADR にて扱う。なお、オーディオ専用機能のスコープ除外に伴い「3 機種同時接続検証」および「HDMICast 併用時の Bluetooth オーディオ対策」は対象外とし、また「BLE キーボード初回登録直後の即時 `btmgmt sc on` 復帰挙動」および「`hci0` リセット（`hci_uart` 再ロード＋`bluetooth.service` 再起動）直後の BLE キーボード自動再接続・入力開通」はいずれも 2026-12-17 の実機 E2E 検証（`Logi K250`・`Fintie Keyboard`）で実証完了したため保留一覧から除外した。
 
-1. **`hci0` リセット（`hci_uart` 再ロード）直後の BLE キーボード自動再接続挙動**:
-   - `modprobe -r hci_uart && modprobe hci_uart` および `bluetooth.service` 再起動直後に、登録済み BLE キーボードが打鍵のみで自動再接続するか、追加の `connect` や待機が必要かは実機での再確認が未完である。
-2. **MITM 保護必須の BLE キーボードへの対応**:
+1. **MITM 保護必須の BLE キーボードへの対応**:
    - `btmgmt sc off`（BLE Legacy Pairing）下での `agent DisplayOnly` によるパスキー入力の成否は実機未検証であり、対象機種での確認後に必要性を判断する。
-3. **旧 BR/EDR キーボード（`Page Timeout (0x04)`）への対応**:
+2. **旧 BR/EDR キーボード（`Page Timeout (0x04)`）への対応**:
    - 個体およびコントローラ間の相性切り分けが未完了であるため、現時点では BLE キーボードの利用を前提とする。
