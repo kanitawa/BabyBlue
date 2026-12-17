@@ -16,14 +16,15 @@ M5Stack CardputerZero の内蔵 LCD（`M5CardputerZero-APPLaunch` 内蔵ター�
 
 ### 1.2 スコープ
 - **対象とする機能**:
-  - Bluetooth アダプタ状態（電源・Secure Connections・ハング検知）の表示
+  - Bluetooth アダプタ状態（電源・Secure Connections・ハング検知）の表示、および複数コントローラ検出時（内蔵 UART＋外付け USB ドングル共存時）のみ表示する操作対象切替（`Switch Adapter`）
   - 登録済み機器の一覧表示および管理（`Connect` / `Disconnect` / `Trust` / `Remove`）
   - 周辺機器スキャン（`LE` / `Auto` 切替、可変 MAC 追従）および新規登録（`Standard Pair (SC:ON)` 先行 → 失敗時自動 `KB Safe Pair (SC:OFF)` フォールバック → 即時 `SC:ON` 復帰）
   - `dmesg` / CLI 出力からの既知低層エラー検知および案内
-  - `hci0` ハング時のコントローラリセット（`modprobe -r hci_uart` → `modprobe hci_uart` → `bluetooth.service` 再起動）
+  - コントローラハング時のリセット（選択中コントローラのバス種別に応じ、`Bus: UART` なら `hci_uart`、`Bus: USB` なら `btusb` を自動判別して再ロード＋ `bluetooth.service` 再起動）
   - `.deb`（`Architecture: all`）パッケージ化および `APPLaunch` ホーム画面統合
 - **スコープ外（非実装）**:
   - Bluetooth オーディオ専用機能（PipeWire / `pactl` / `paplay` 連携、`a2dp-sink` 強制切替、テスト音再生、BR/EDR 向け `pageto` 専用調整）
+  - アプリからの自動的な内蔵 BT 無効化および `/boot/firmware/config.txt` 書換（恒久的に内蔵を止める `dtoverlay=disable-bt` の手順は `README.md` の運用ガイドに留める）
   - BLE マウスの Wayland 上におけるポインタ応答最適化
   - 常駐バックグラウンドデーモン
   - Python 外部パッケージ（`pip` 依存）
@@ -107,8 +108,8 @@ CpZ_BTHelper/
 
 ### 3.3 画面構成（全 4 状態）
 1. **メイン画面（Paired / Connected Devices）**:
-   - 1 行目：タイトルおよびアダプタ状態（`[BT:ON SC:ON]` / `[BT:OFF]` / `[HCI:ERR]`）
-   - 2〜6 行目（5 行スクロール窓）：登録済み機器一覧（`*`/`o`、`T`、`[KB]`/`[MS]`/`[BT]`、名称）および末尾に `[+ Scan / Add Device]`、`[! Reset BT (hci0)]`
+   - 1 行目：タイトルおよびアダプタ状態（単一時は `[BT:ON SC:ON]` / `[BT:OFF]` / `[HCI:ERR]`、複数コントローラ検出時は `[hci0:UART SC:ON]` / `[hci1:USB SC:ON]` のように操作対象を明示）
+   - 2〜6 行目（5 行スクロール窓）：選択中コントローラに紐づく登録済み機器一覧（`*`/`o`、`T`、`[KB]`/`[MS]`/`[BT]`、名称）および末尾に `[+ Scan / Add Device]`、複数コントローラ検出時のみ `[Switch Adapter (hci0/hci1)]`、`[! Reset BT (hciX)]`
    - 7 行目：選択中機器の補助情報（MAC・`Conn`・`Trust`）または選択メニューの説明
    - 8 行目：区切りまたは補助案内
    - 9 行目：ステータス／エラー表示行（`Hold Esc to exit`・`dmesg` 検知エラー・確認プロンプト等）
@@ -132,12 +133,13 @@ CpZ_BTHelper/
 ## 4. モジュール詳細設計
 
 ### 4.1 `models.py`
-- `AdapterState`: `powered: bool`, `secure_conn: bool`, `hung: bool`, `address: str`, `error_hint: str`
+- `AdapterState`: `index: int`（既定 `0`）, `name: str`（例：`hci0`）, `bus: str`（`UART` / `USB` / `UNKNOWN`）, `powered: bool`, `secure_conn: bool`, `hung: bool`, `address: str`, `error_hint: str`
 - `DeviceInfo`: `mac: str`, `name: str`, `kind: str`（`KB`/`MS`/`BT`）, `paired: bool`, `bonded: bool`, `trusted: bool`, `connected: bool`, `rssi: int | None`
 - `OperationResult`: `ok: bool`, `message: str`, `error_code: str | None`, `used_sc_fallback: bool`
 
 ### 4.2 `parsers.py`
-- `parse_btmgmt_info(output: str) -> AdapterState`
+- `parse_btmgmt_info_all(output: str) -> list[AdapterState]`：全コントローラ（`hci0`, `hci1`, ...）の `index`・`address`・`powered`・`secure_conn` を一覧解析
+- `parse_hciconfig_buses(output: str) -> dict[str, str]`：各 `hciX` の `Bus: UART` / `Bus: USB` を抽出
 - `parse_bluetoothctl_devices(output: str) -> list[tuple[str, str]]`
 - `parse_bluetoothctl_info(mac: str, output: str) -> DeviceInfo`
   - 種別判定：`Icon: input-keyboard` または `Appearance: 0x03c1` → `KB`、`Icon: input-mouse` または `Appearance: 0x03c2` → `MS`、その他すべて → `BT`
@@ -146,15 +148,16 @@ CpZ_BTHelper/
 
 ### 4.3 `bt_system.py`
 - `check_sudo_nopasswd() -> bool`：`sudo -n true` による事前確認
-- `get_adapter_state() -> AdapterState`：`sudo -n btmgmt info` および `hciconfig hci0 pageto`（ハング検知：`Connection timed out (110)`）
-- `set_secure_connections(enabled: bool) -> tuple[bool, str]`：`btmgmt power off` → `btmgmt sc on|off` → `btmgmt power on`
-- `ensure_sc_on_guard() -> str | None`：起動時および終了時に `SC:OFF` が残存していれば自動で `SC:ON` へ復帰
-- `reset_hci0(progress_cb) -> OperationResult`：`sudo -n modprobe -r hci_uart` → 2 秒待機 → `sudo -n modprobe hci_uart` → 3 秒待機 → `sudo -n systemctl restart bluetooth.service` → 2 秒待機 → 正常応答確認
+- `list_adapters() -> list[AdapterState]`：`sudo -n btmgmt info` および `hciconfig -a` / `hciconfig <hci> pageto` により全コントローラの状態・バス種別（`UART`/`USB`）・ハング有無（`Connection timed out (110)`）を取得する。
+- `set_secure_connections(enabled: bool, index: int = 0) -> tuple[bool, str]`：`btmgmt --index <idx> power off` → `sc on|off` → `power on`
+- `ensure_sc_on_guard() -> str | None`：起動時および終了時に `SC:OFF` が残存しているコントローラを検知した場合、該当 `index` を自動で `SC:ON` へ復帰
+- `reset_controller(bus: str, progress_cb) -> OperationResult`：選択中コントローラのバス種別に応じてドライバモジュールを自動切替（`UART` → `hci_uart`、`USB` → `btusb`）し、`sudo -n modprobe -r <mod>` → 2 秒待機 → `sudo -n modprobe <mod>` → 3 秒待機 → `sudo -n systemctl restart bluetooth.service` → 2 秒待機 → 正常応答確認を実行する。
 - `read_recent_dmesg() -> str`：`dmesg` 末尾取得（一般ユーザー権限）
 
 ### 4.4 `bt_session.py`
-- **PTY 単一セッション管理**:
+- **PTY 単一セッション管理・対象コントローラ明示選択**:
   - `bluetoothctl --agent NoInputNoOutput` を `pty.openpty()` で起動し、`Agent registered` を待機してから `default-agent` を送信（起動直後の `agent off` レース条件を構造的に排除）。
+  - すべての操作（`devices` / `info` / `scan` / `pair` / `trust` / `connect` / `disconnect` / `remove`）の前に、選択中コントローラの MAC アドレスに対して **`select <adapter_mac>`** を送信し、複数コントローラ共存時の混線を完全に防止する。
 - **スキャン制御**:
   - `scan le` または `scan on` を開始し、ノンブロッキング読み取りで検出デバイス一覧を随時更新。終了時は `scan off` 後に `Discovering: no`（＋ 0.8 秒安定待機）を待つ。
 - **キャッシュ切れ対策付きペアリング**:
