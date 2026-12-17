@@ -14,8 +14,11 @@
 | カーネル | Linux `6.18.39+rpt-rpi-v8` |
 | Bluetooth スタック | BlueZ（`bluetoothd`）、MGMT ver 1.23 |
 | `btmgmt` 既定設定 | `powered bondable ssp br/edr le secure-conn` |
-| オーディオスタック | PipeWire `1.4.2`（`pipewire` / `pipewire-pulse` / `wireplumber`） |
+| オーディオスタック | PipeWire `1.4.2`（`pipewire` / `pipewire-pulse` / `wireplumber` `0.5.8`） |
 | 画面・ランチャー | 内蔵 LCD 側：`M5CardputerZero-APPLaunch`（`seat1`）／HDMI 外部出力側：Wayland（`labwc`） |
+| `APPLaunch` 継承環境 | `XDG_RUNTIME_DIR=/run/user/1000`、`DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus`、`PATH` に `/usr/sbin` 含有 |
+| 権限・導入済みツール | `kernel.dmesg_restrict = 0`（一般ユーザーで `dmesg` 参照可）。`btmgmt` / `bluetoothctl` / `hciconfig` / `rfkill` / `pactl` / `wpctl` / `pw-play` / `paplay` / `speaker-test` / `busctl` / `gdbus` / `python3-dbus` 導入済み。`/etc/bluetooth/{input,main}.conf` は全項目既定 |
+| メモリ・CMA | `Mem: 352 MB`、`CmaTotal: 64 MB`（`65536 kB`） |
 
 ---
 
@@ -26,7 +29,9 @@
 | キーボード（主） | Logicool `K250`（BLE） | 失敗（パスキー未表示で 3 秒後キャンセル） | **発生**（`unexpected SMP command 0x0e`） | 初回のみ `btmgmt sc off` ＋ `bluetoothctl`（`agent NoInputNoOutput`、`pair` 先行後に `trust`） | MITM 必須機種は未検証 |
 | キーボード（参考） | 旧個体 `20:20:01:3F:D8:03`（BR/EDR） | 失敗（`Page Timeout`） | 未到達 | 未確立（BLE キーボード推奨） | 個体・コントローラ相性切り分け未完 |
 | マウス | `SC-Mouse1585`（BLE） | 失敗（`Authentication Timeout` / `Page Timeout`） | **未発生**（`secure-conn on` のまま成功） | `sc off` 不要で `bluetoothctl`（`scan le` ＋ `agent NoInputNoOutput`、`pair` → `trust` → `connect`） | 複合 HID の副次キーボード側扱い |
-| イヤホン | `DAISO_TWS005`（BR/EDR） | 接近後にペアリング・再接続成功（初回は `Page Timeout` で未表示） | **未発生**（`secure-conn on` のまま成功） | **無音解消手順は実機未検証** | A2DP 接続失敗による HFP 落ち・無音の解消 |
+| イヤホン（主） | `FS-TWSGKDA03`（BR/EDR） | 未検証（`bluetoothctl` で直接実施） | **未発生**（`secure-conn on` のまま成功） | `pageto 16000` ＋ `bluetoothctl` 一貫登録（`pair` → `trust` → `connect`）＋ `a2dp-sink` でテスト音・`Music`・再接続まで発音成功（HDMI 非接続、欠損約 5%） | HDMI 接続時の途切れ、HDMICast ON 時の強制切断・`hci0` ハング、BLE 同時接続未検証 |
+| イヤホン（副） | `DAISO_TWS005`（BR/EDR） | 接近後にペアリング・再接続成功（初回は `Page Timeout` で未表示、`Trusted: no` のまま） | **未発生**（`secure-conn on` のまま成功） | HDMI 非接続下で同一手順＋ `pactl set-card-profile ... a2dp-sink` 明示切替により発音確認 | 欠損約 39%（`wlan0 power_save off` で約 22%）と不安定で途切れ・無音が出やすい |
+| コントローラ異常 | `hci0`（`CYW4343A2`） | スキャン不能（`InProgress` 等） | — | `sudo modprobe -r hci_uart` → `sudo modprobe hci_uart` → `bluetooth.service` 再起動で OS 再起動なしに復帰（2 回実証） | HDMICast 等による再発条件の抜本抑制は未確立 |
 
 ---
 
@@ -153,60 +158,100 @@ quit
 
 ---
 
-## 5. イヤホン（BR/EDR 完全ワイヤレス：`DAISO_TWS005`、`AF:C4:15:75:4A:41`、`bluetooth:v05D6p000Ad0240`）
+## 5. イヤホンおよびコントローラ異常（BR/EDR 完全ワイヤレス 2 機種）
 
-### 起こった事象（事実）
-1. **初回スキャン時の未表示・名前取得失敗**:
+### 5.1 `DAISO_TWS005`（`AF:C4:15:75:4A:41`、`bluetooth:v05D6p000Ad0240`）
+
+#### 起こった事象（事実）
+1. **初回スキャン時の未表示・名前取得失敗（12/16）**:
    - `Settings` → `Bluetooth` でスキャンしても一覧に何も表示されなかった。
    - `btmon` では `AF:C4:15:75:4A:41`（`Class: 0x240404` / `Wearable Headset Device`、`RSSI: -70 dBm`）が BR/EDR Inquiry で検出されていたが、直後の `Remote Name Request` が `Status: Page Timeout (0x04)`（`Name Request Failed`）となり、デバイス名を取得できていなかった。
-2. **接近後のペアリング・再接続成功（`0x0e` 未発生）**:
-   - イヤホンを CardputerZero 付近へ置き再度ペアリング待機（赤青交互点滅）にしたところ、`DAISO_TWS005` として名前取得に成功（検出時 `RSSI: -94 dBm`）し、**`Settings` → `Bluetooth` から既定の `secure-conn on` のまま** ペアリング・接続・再接続まで成功した（`Paired: yes` / `Bonded: yes` / `Connected: yes`、`dmesg` に `0x0e` エラーなし）。
-   - ただし `bluetoothctl info` 上は **`Trusted: no`** のままであった。
+2. **接近後のペアリング・再接続成功と A2DP 失敗（12/16、HDMI・BLE マウス接続下）**:
+   - イヤホンを CardputerZero 付近へ置き再度ペアリング待機（赤青交互点滅）にしたところ、`DAISO_TWS005` として名前取得に成功（検出時 `RSSI: -94 dBm`）し、`Settings` → `Bluetooth` から既定の `secure-conn on` のままペアリング・接続・再接続まで成功した（`dmesg` に `0x0e` エラーなし）。ただし `bluetoothctl info` 上は **`Trusted: no`** のままであった。
    - なお、生成された `/dev/input/event8`（`DAISO_TWS005 (AVRCP)`）には `ID_INPUT_KEYBOARD=1` が付与されないため、`cpz-extkb-bridge` との干渉はなかった。
-3. **接続済みにもかかわらずイヤホンから音が出ない（A2DP 失敗・HFP 落ち）**:
-   - `bluetooth.service` および `wireplumber` ログに以下の連続エラーが記録された。
-     - `profiles/audio/avdtp.c:cancel_request() Start: Connection timed out (110)`
-     - `wireplumber`: `Acquire /org/bluez/hci0/dev_AF_C4_15_75_4A_41/sep1/fd0 returned error: org.bluez.Error.Failed`
-     - `btd_service_connect() a2dp-sink profile connect failed for AF:C4:15:75:4A_41: Device or resource busy`
-     - `btd_service_connect() a2dp-sink profile connect failed for AF:C4:15:75:4A_41: Input/output error`
-   - `pactl list cards` を確認したところ、`bluez_card.AF_C4_15_75_4A_41` の利用可能プロファイルから **`a2dp-sink` が消失**しており、通話用の **`headset-head-unit`（HFP/HSP、mSBC、`s16le 1ch 16000Hz`）** および `headset-head-unit-cvsd` のみとなっていた。
-   - `wpctl status` 上で `M5CardputerZero-Music` の出力ストリームが `DAISO_TWS005:playback_MONO [init]` のまま停止し、既定 Sink（`bluez_output.AF_C4_15_75_4A_41.1`）は `SUSPENDED` のままで音が出なかった。
-   - また、`dmesg` 末尾に `Bluetooth: hci0: command 0x0408 tx timeout` が 1 件記録された。
+   - 一方で `bluetooth.service` および `wireplumber` ログに `AVDTP Start: Connection timed out (110)`、`Acquire ... returned error: org.bluez.Error.Failed`、`a2dp-sink profile connect failed: Device or resource busy` / `Input/output error` が連続記録され、`bluez_card.AF_C4_15_75_4A_41` から `a2dp-sink` が消失して通話用 `headset-head-unit`（HFP 16 kHz モノラル、`SUSPENDED`）へ落ち無音となった。また `dmesg` 末尾に `Bluetooth: hci0: command 0x0408 tx timeout` が 1 件記録された。
+3. **HDMI 接続下での `Trusted: yes` 再接続・無音と AVDTP タイムアウト（12/17 午前）**:
+   - `Trusted: yes` を付与してケースから取り出したところ自動接続し、`Active Profile: a2dp-sink`（SBC、`48 kHz`、Joint Stereo、`bitpool 38`、`sep1`・`sep2` ともに SBC のみ対応、電池残量 `90%`）が自動選択された。
+   - しかし、HDMI ケーブル接続中（`alsa_output.platform-3f902000.hdmi.hdmi-stereo` 有効）の環境では、`btmon` 上で AVDTP Start に Accept（`32 07`）が返り非ゼロの SBC フレームが送出されていたにもかかわらずイヤホンからは無音であり（イヤホン自体の `Connected` アナウンスは鳴り、別 PC では正常再生できる個体）、`wlan0 power_save on` 時は再生終了後に `AVDTP Suspend: Connection timed out (110)` が 2 回連続発生して切断された。
+   - 一時設定として WirePlumber に `bluez5.enable-hw-volume = false`、`bluez5.enable-sbc-xq = false`、`bluez5.codecs = [ sbc ]`、`bluez5.dummy-avrcp-player = true`、`bluez5.auto-connect = [ a2dp_sink ]` を適用したところ、再接続時に `avdtp_connect_cb: Connection refused (111)` が発生して `a2dp-sink` プロファイル自体が消失したため撤去した。
+4. **HDMI 非接続・`hci0` 復帰・クリーン再ペアリングでの発音確認と欠損計測（12/17 昼）**:
+   - HDMI ケーブルを外し、`hci_uart` 再ロードで `hci0` を復帰させた上で `hciconfig hci0 pageto 16000`（10 秒）を適用し、`bluetoothctl` 単一 PTY セッションで `agent NoInputNoOutput` → `scan bredr` → `Discovering: no` 待機 → `pair` → `trust` → `connect` を実行したところ 1 回で登録・接続に成功した。
+   - WirePlumber に以前の `Active Profile: off` 状態が保持されていたため、`pactl set-card-profile bluez_card.AF_C4_15_75_4A_41 a2dp-sink` および `pactl set-default-sink` を実行して 4 秒テスト音（音量 80%）を再生したところ、**イヤホンからの発音を確認**した（ただしブツブツ途切れがち）。
+   - `btmon` による 4 秒再生時の RTP 欠損比較：
+     - `wlan0 power_save on`：`RTP seq=0..232` 中 `143` パケット送出、**欠損 `90 / 233`（約 39%）**（途切れながら発音）。
+     - `wlan0 power_save off`：`RTP seq=0..225` 中 `176` パケット送出、**欠損 `50 / 226`（約 22%）**（数値上は減少したものの体感改善は乏しく、無音となった試行もあった）。
 
-### 考えられる原因
-- **【一次情報で確認済み（直接原因）】A2DP 失敗と HFP モノラルへのフォールバック**:
-  - A2DP（AVDTP）の Start タイムアウトおよび `Device or resource busy` / `Input/output error` により `a2dp-sink` プロファイルが確立できず、PipeWire が HFP 16 kHz モノラル（`SUSPENDED`）状態へ落ちていることが無音の直接事象である。
-- **【推論・未検証（背景要因）】**:
-  1. **A2DP / HFP 同時接続競合および `Trusted: no` の影響**: `pactl list cards` 上 `bluez5.auto-connect = "[ hfp_hf hsp_hs a2dp_sink hfp_ag hsp_ag a2dp_source ]"` となっており、再接続時に HFP と A2DP が競合して `Device or resource busy` を引き起こしている可能性がある。
-  2. **2.4 GHz 帯のリンク品質・共存負荷**: 検証時は 2.4 GHz Wi-Fi（`CYW4343A2`、`power_save on`）および BLE マウス（`SC-Mouse1585`）が同時接続中であり、検出時の `RSSI: -94 dBm`、`Page Timeout`、`hci0: command 0x0408 tx timeout` もあわせて、無線共存負荷・リンク不安定が AVDTP タイムアウトを招いた可能性がある。
-  3. **再生アプリ側の HFP 非対応／SCO 開始失敗**: `M5CardputerZero-Music` が HFP 16 kHz モノラル Sink を駆動できず `[init]` で停止している、または HFP SCO 音声リンク自体が開始できていない可能性がある。
-  4. **初回未表示の要因**: `Settings` → `Bluetooth` がデバイス名取得済みの機器のみを表示する仕様である場合、`Remote Name Request` の `Page Timeout` により一覧へ表示されなかった可能性がある（UI 仕様は未確認）。
+---
 
-### 対処方法（すべて実機未検証・`CpZ_BTHelper` での検証候補）
-イヤホン側の無音解消はまだ実機で検証していない。別プロジェクトでは以下の順序で切り分け・検証を行うことが妥当である。
+### 5.2 `FS-TWSGKDA03`（`77:AB:DA:FA:90:36`、`bluetooth:v05D6p000Ad0240`）
 
-1. **`trust` 付与と再接続による A2DP 復帰確認**:
-   - `bluetoothctl` で `trust <MAC>` を設定したうえで `disconnect` → `connect` を実行し、`pactl list cards` に `a2dp-sink` プロファイルが現れるか確認する。
-2. **Bluetooth オーディオ層とアプリ層の切り分け**:
-   - `pw-play` / `paplay` / `speaker-test` 等で短いテスト音を直接 `bluez_output` へ出力し、`M5CardputerZero-Music` 側の問題か PipeWire／BlueZ 層の問題かを切り分ける。
-3. **A2DP 明示切替および HFP 競合の抑制**:
-   - `pactl set-card-profile bluez_card.<MAC> a2dp-sink` でプロファイル切替を試す。
-   - 再接続時に HFP と競合する場合は、WirePlumber 設定で A2DP 優先（または `bluez5.auto-connect` の絞り込み）を検証する。
-4. **2.4 GHz 無線共存負荷の切り分け**:
-   - イヤホンを本体至近距離へ置き、他 BLE 機器の切断や `sudo iw dev wlan0 set power_save off`（一時設定）の条件下で AVDTP タイムアウトや `hci0` タイムアウトが解消するか確認する。
-5. **ペアリング時の運用上の注意**:
-   - TWS イヤホンはケースから取り出した直後に既存ペアリング先（PC・スマートフォン等）へ自動接続しやすいため、ペアリング時は既存接続先の Bluetooth をオフにした上で、イヤホンがペアリング待機（赤青交互点滅）にあることを確認してからスキャンする。
+#### 起こった事象（事実・12/17）
+1. **ペアリング時の `Page Timeout (0x04)` および `scan off` 競合**:
+   - `scan off` 直後に `Discovering: no` を待たず `pair` を送ると `org.bluez.Error.ConnectionAttemptFailed` で失敗した。
+   - `wlan0 power_save off` かつ既定 `pageto`（5.12 秒）の状態でペアリングしたところ、`btmon` 上 `RSSI: -56 dBm` の至近距離でありながら 5.12 秒後に `Status: Page Timeout (0x04)` で失敗した。
+2. **`pageto 16000` ＋ `bluetoothctl` 一貫登録での正常接続・発音・自動再接続（HDMI 非接続）**:
+   - `wlan0 power_save on`（既定）＋ `hciconfig hci0 pageto 16000`（10 秒）＋ `bluetoothctl` 単一 PTY セッション（`Discovering: no` 待機後に `pair` → `trust` → `connect`）により、1 回で `Paired: yes` / `Bonded: yes` / `Trusted: yes` / `Connected: yes` となった。
+   - チップ ID は `DAISO_TWS005` と同一の `bluetooth:v05D6p000Ad0240`（`sep1` は SBC 最大 bitpool 38、`sep2` は AAC だが標準 PipeWire では SBC を使用）、`Active Profile: a2dp-sink`（SBC、`48 kHz`、初期 `Volume: 127`）が自動選択され、既定 Sink も `bluez_output.77_AB_DA_FA_90_36.1` へ自動切替された。
+   - 4 秒テスト音（`paplay`、音量 70%）が正常に発音し、`btmon` 上は `RTP seq=0..277` 中 `263` パケット送出（**欠損 `15 / 278`、約 5%**）と安定していた。
+   - 内蔵アプリ `M5CardputerZero-Music` からの音楽再生、および充電ケースへの出し入れによる**自動再接続後の `a2dp-sink` 復帰・発音**まで正常動作を確認した（再生開始直後に一時的な `AVDTP Start: Connection timed out (110)` が 1 回出た際も、`Trusted: yes` により自動再接続で `a2dp-sink` へ復帰した）。
+
+---
+
+### 5.3 HDMI / HDMICast 併用時の障害および `hci0` ハング復帰（12/17 実証）
+
+#### 起こった事象（事実）
+1. **HDMI 接続および HDMICast ON による BT オーディオ強制切断**:
+   - `FS-TWSGKDA03` で再生中、HDMI ケーブルを接続しただけの状態では途切れつつも長時間発音が維持されたが、**`HDMICast` を ON にしたタイミング**でイヤホンから音が出なくなり切断された。
+   - 同時刻の一次ログには以下が連続記録された：
+     - `bluetooth.service`: `AVDTP Suspend / Abort: Connection timed out (110)`
+     - `wireplumber`: `Failure in Bluetooth audio transport`
+     - `kernel`: `vc4-drm soc:gpu: [drm] *ERROR* Failed to allocate from GEM DMA helper:`（`Mem: 352 MB` / `CmaTotal: 64 MB`）
+     - `kernel`: `Bluetooth: hci0: command 0x0408 tx timeout`、`Bluetooth: hci0: link tx timeout`、**`Bluetooth: hci0: killing stalled connection 77:ab:da:fa:90:36`**
+2. **`hci0` ハングの症状と復帰手順の実証**:
+   - `command 0x0408 tx timeout` 発生後、`hci0` は `Opcode 0x200c failed: -110`（`LE Set Scan Enable`）および `Opcode 0x0401 failed: -110`（`Inquiry`）を繰り返し、`bluetoothctl` のスキャンが `org.bluez.Error.InProgress`、`hciconfig hci0 pageto` が `Connection timed out (110)` となる完全ハング状態へ陥った。
+   - `sudo btmgmt power off`（`status 0x05` 失敗）および `sudo rfkill block/unblock bluetooth`（`Error when powering off device on rfkill (-110)` 失敗）では復帰できなかった。
+   - **`sudo modprobe -r hci_uart` → 2 秒待機 → `sudo modprobe hci_uart` → 3 秒待機 → `sudo systemctl restart bluetooth.service`** により、`CYW4343A2` ファームウェア（`BCM4343A2.raspberrypi,0-compute-module.hcd`）が再ロードされ、**OS 再起動なしで完全に正常復帰することを実機で 2 回実証**した（Wi-Fi の `brcmfmac` とは別モジュールのため SSH も維持された）。
+
+#### 考えられる原因（事実と推論の区別）
+- **【一次情報で確認済み】`Active Profile` 状態保持・`Discovering: no` 未待機・`Page Timeout`**:
+  - WirePlumber は過去の `off` / `headset-head-unit` 状態を保持するため、再接続時に自動で `a2dp-sink` へ戻らないことがある。
+  - `bluetoothctl` 非対話リダイレクトでの実行や `scan off` 直後の `Discovering: no` 未待機は、エージェント登録失敗や `ConnectionAttemptFailed` を招く。
+- **【推論・未特定】HDMI / HDMICast 併用時の切断・`DAISO_TWS005` の高欠損率**:
+  - HDMI 接続時の途切れには 2.4 GHz 帯への EMI 干渉、HDMICast ON 時の強制切断および `hci0` ハングには `vc4-drm` の CMA/DMA 圧迫を伴うシステム・電力・UART 負荷が関与している可能性が高い。
+  - 同一チップ ID（`05D6:000A`）である `FS-TWSGKDA03`（欠損約 5%）と `DAISO_TWS005`（欠損約 39%）の差には、イヤホン側のアンテナ性能・ファームウェア差・初期 AVRCP 音量設定（`127` vs `39`）等が影響している可能性があるが、直接原因は未特定である。
+
+#### 対処方法（実機検証済み）
+1. **BR/EDR オーディオ機器の登録・接続手順**:
+   - `hciconfig hci0 pageto 16000` でページタイムアウトを 10 秒へ延長した上で、PTY 経由の単一 `bluetoothctl` セッションにて `agent NoInputNoOutput` → `scan bredr` → 検出後に `scan off` および `Discovering: no` 待機 → `pair` → 成功確認後に `trust` → `connect` を実行する。
+   - 接続後、`pactl list cards` で `Active Profile` を確認し、`a2dp-sink` でなければ `pactl set-card-profile bluez_card.<MAC_U> a2dp-sink` および `pactl set-default-sink bluez_output.<MAC_U>.1` を明示実行する。
+   - 既定の WirePlumber 設定は変更しない（`bluez5.auto-connect` 絞り込み等の個別改変は `Connection refused (111)` を招いたため不採用）。
+2. **`hci0` ハング発生時の復帰手順**:
+   - `hciconfig hci0 pageto` の `Connection timed out (110)` や `dmesg` の `command 0x0408 tx timeout` / `failed: -110` を検知した場合、以下を実行して `hci0` を再初期化する。
+   ```bash
+   sudo modprobe -r hci_uart
+   sleep 2
+   sudo modprobe hci_uart
+   sleep 3
+   sudo systemctl restart bluetooth.service
+   ```
+3. **運用上の注意**:
+   - Bluetooth オーディオ利用時は **HDMICast を OFF** にする（HDMI ケーブル接続中も途切れやすくなる点に留意）。
+   - ペアリング時は既存接続先（PC・スマートフォン等）の Bluetooth をオフにし、イヤホンがペアリング待機（赤青交互点滅等）にあることを確認してからスキャンする。
 
 ---
 
 ## 6. `CpZ_BTHelper` 設計に向けた引き継ぎ事項
 
 1. **標準 `Settings` → `Bluetooth` 画面の限界**:
-   - 実機検証した 3 種別のうち、BLE キーボードおよび BLE マウスはいずれも `Settings` → `Bluetooth` からの初回ペアリングに失敗し、BR/EDR イヤホンでも `Trusted: no` のまま残る・名前取得失敗時に一覧へ出ない等の課題があった。
-   - したがって、`CpZ_BTHelper` は `Settings` 画面に依存せず、BlueZ（D-Bus API または `bluetoothctl` / `btmgmt`）を直接統制してペアリングを行う設計が適している。
-2. **機器種別に応じたペアリング手順の分岐**:
+   - 実機検証した機器のうち、BLE キーボードおよび BLE マウスはいずれも `Settings` → `Bluetooth` からの初回ペアリングに失敗し、BR/EDR イヤホンでも `Trusted: no` のまま残る・名前取得失敗時に一覧へ出ない等の課題があった。
+   - したがって、`CpZ_BTHelper` は `Settings` 画面に依存せず、BlueZ（PTY 経由の `bluetoothctl`、`btmgmt`、`hciconfig`）および PipeWire（`pactl` / `paplay`）を直接統制してペアリング・管理を行う設計が適している。
+2. **`bluetoothctl` 制御の実装要件**:
+   - 非対話パイプ入力では `bluetoothd` 接続前にコマンドが流れ `Failed to register agent object` となるため、**PTY セッション**でプロンプト・イベント応答を同期監視する。
+   - `scan off` 実行後は必ず **`Discovering: no`**（および 0.8〜1.0 秒程度の安定待機）を待ってから `pair` を開始する。
+3. **機器種別に応じたペアリング手順の分岐**:
    - **BLE キーボード（Passkey Entry 機種）**: 初回のみ `btmgmt sc off` ＋ `agent NoInputNoOutput` ＋ `scan le` ＋ `pair` 先行後の `trust` / `connect`（完了後または再起動で `secure-conn on` へ戻す）。
    - **BLE マウス（Just Works 機種）**: `secure-conn on` のまま `agent NoInputNoOutput` ＋ `scan le` ＋ `pair` → `trust` → `connect`（可変 MAC に対応するためスキャン結果から都度選択）。
-   - **BR/EDR オーディオ機器**: `secure-conn on` のまま BR/EDR スキャン＋ `pair` → `trust` → `connect` に加え、接続後の PipeWire プロファイル確認（`a2dp-sink` 選択）および簡易テスト音再生があると実用性が高い。
-3. **エラー状態の可視化**:
-   - `CYW4343A2` の 2.4 GHz 共存負荷やカーネル制約により、`unexpected SMP command 0x0e`、`Page Timeout (0x04)`、`Connection Timeout (0x08)`、`AVDTP Start timed out` といった低層エラーが実運用上発生し得る。TUI 上でこれらを検知・案内できると原因切り分けが容易になる。
+   - **BR/EDR オーディオ機器**: `secure-conn on` のまま `hciconfig hci0 pageto 16000` ＋ `scan bredr` ＋ `pair` → `trust` → `connect` に加え、接続後の **`a2dp-sink` 明示切替（`pactl set-card-profile`）・既定 Sink 設定・簡易テスト音再生（`paplay`）** を提供する。
+4. **エラー状態の可視化およびコントローラリセット機能**:
+   - `CYW4343A2` の 2.4 GHz 共存負荷やカーネル制約、HDMICast 併用等により、`unexpected SMP command 0x0e`、`Page Timeout (0x04)`、`Connection Timeout (0x08)`、`AVDTP Start/Suspend timed out`、`hci0: command 0x0408 tx timeout` / `link tx timeout` といった低層エラーが実運用上発生し得る。
+   - 一般ユーザー権限で `dmesg` を参照可能（`kernel.dmesg_restrict = 0`）であるため、TUI 上でこれらを検知・案内するとともに、ハング検知時に **`modprobe -r hci_uart && modprobe hci_uart` による Bluetooth コントローラリセット機能** を提供する。
