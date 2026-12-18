@@ -125,14 +125,14 @@ class TestTuiRenderingAndLogic(unittest.TestCase):
                     bus="UART",
                     powered=True,
                     secure_conn=True,
-                    address="2C:CF:67:12:34:56",
+                    address="02:00:00:AA:BB:01",
                 )
             ],
             devices_by_adapter={
                 "hci0": [
                     DeviceInfo(
-                        mac="CB:0D:23:8C:C0:BC",
-                        name="Fintie Keyboard 日本語テストVeryLongDeviceName",
+                        mac="02:11:22:33:AA:01",
+                        name="Sample BLE Keyboard 日本語テストVeryLongDeviceName",
                         kind="KB",
                         paired=True,
                         bonded=True,
@@ -140,8 +140,8 @@ class TestTuiRenderingAndLogic(unittest.TestCase):
                         connected=True,
                     ),
                     DeviceInfo(
-                        mac="C0:CE:78:6C:11:6E",
-                        name="Logi K250",
+                        mac="02:22:33:44:BB:02",
+                        name="Fallback KB",
                         kind="KB",
                         paired=True,
                         bonded=True,
@@ -191,14 +191,14 @@ class TestTuiRenderingAndLogic(unittest.TestCase):
 
         backend.scan_events_queue.append(
             [
-                ScanEvent(action="NEW", mac="13:08:AC:00:02:3D", name="SC-Mouse1585"),
-                ScanEvent(action="CHG", mac="13:08:AC:00:02:3D", rssi=-62, icon="input-mouse"),
+                ScanEvent(action="NEW", mac="02:33:44:55:CC:01", name="Sample BLE Mouse"),
+                ScanEvent(action="CHG", mac="02:33:44:55:CC:01", rssi=-62, icon="input-mouse"),
             ]
         )
         self.assertTrue(app.poll_scan_events())
         scan_lines = app.render_lines()
         self._assert_45x10(scan_lines)
-        self.assertIn("SC-Mouse1585", "\n".join(strip_ansi(l) for l in scan_lines))
+        self.assertIn("Sample BLE Mouse", "\n".join(strip_ansi(l) for l in scan_lines))
 
         app.handle_key("ENTER")
         # Progress frames were emitted and must each satisfy 45x10
@@ -296,7 +296,7 @@ class TestTuiRenderingAndLogic(unittest.TestCase):
             ],
             devices_by_adapter={
                 "hci0": [],
-                "hci1": [DeviceInfo(mac="C0:CE:78:6C:11:6E", name="Logi K250", kind="KB", paired=True)],
+                "hci1": [DeviceInfo(mac="02:22:33:44:BB:02", name="Fallback KB", kind="KB", paired=True)],
             },
         )
         app = BabyBlueApp(backend)
@@ -346,13 +346,13 @@ class TestTuiRenderingAndLogic(unittest.TestCase):
         app.handle_key("CHAR", "s")
         backend.scan_events_queue.append(
             [
-                ScanEvent(action="NEW", mac="CB:B9:24:14:AF:4C", name="Fintie Keyboard"),
-                ScanEvent(action="NEW", mac="CB:E0:E6:D8:ED:FA", name="Fintie Keyboard"),
+                ScanEvent(action="NEW", mac="02:11:22:33:AA:11", name="Sample BLE Keyboard"),
+                ScanEvent(action="NEW", mac="02:11:22:33:AA:12", name="Sample BLE Keyboard"),
             ]
         )
         self.assertTrue(app.poll_scan_events())
-        self.assertEqual(app.scanned_order, ["CB:E0:E6:D8:ED:FA"])
-        self.assertNotIn("CB:B9:24:14:AF:4C", app.scanned_map)
+        self.assertEqual(app.scanned_order, ["02:11:22:33:AA:12"])
+        self.assertNotIn("02:11:22:33:AA:11", app.scanned_map)
 
     def test_scan_list_stops_at_top_and_bottom_and_shows_position(self) -> None:
         app, backend, _ = self._make_single_app()

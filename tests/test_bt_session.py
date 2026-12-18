@@ -70,10 +70,10 @@ class TestBtSystem(unittest.TestCase):
                     """\
 Index list with 2 items
 hci0:\tPrimary controller
-\taddr 2C:CF:67:12:34:56 version 13 manufacturer 15 class 0x6c0000
+\taddr 02:00:00:AA:BB:01 version 13 manufacturer 15 class 0x6c0000
 \tcurrent settings: powered bondable ssp br/edr le secure-conn
 hci1:\tPrimary controller
-\taddr 00:1A:7D:DA:71:13 version 10 manufacturer 10 class 0x000000
+\taddr 02:00:00:00:00:02 version 10 manufacturer 10 class 0x000000
 \tcurrent settings: powered bondable ssp br/edr le
 """,
                     "",
@@ -92,7 +92,7 @@ hci1:\tPrimary controller
                 return CommandResult(
                     0,
                     "[ 10.0] Bluetooth: hci0: command 0x0408 tx timeout\n"
-                    "[ 11.0] Bluetooth: hci1: unexpected SMP command 0x0e from C0:CE:78:6C:11:6D\n",
+                    "[ 11.0] Bluetooth: hci1: unexpected SMP command 0x0e from 02:22:33:44:BB:01\n",
                     "",
                 )
             return CommandResult(1, "", "unexpected")
@@ -151,10 +151,10 @@ hci1:\tPrimary controller
                     """\
 Index list with 2 items
 hci0:\tPrimary controller
-\taddr 2C:CF:67:12:34:56 version 13 manufacturer 15 class 0x6c0000
+\taddr 02:00:00:AA:BB:01 version 13 manufacturer 15 class 0x6c0000
 \tcurrent settings: powered bondable ssp br/edr le
 hci1:\tPrimary controller
-\taddr 00:1A:7D:DA:71:13 version 10 manufacturer 10 class 0x000000
+\taddr 02:00:00:00:00:02 version 10 manufacturer 10 class 0x000000
 \tcurrent settings: powered bondable ssp br/edr le secure-conn
 """,
                     "",
@@ -182,7 +182,7 @@ hci1:\tPrimary controller
                 if cmd == "sudo -n btmgmt info":
                     return CommandResult(
                         0,
-                        "hci0:\tPrimary controller\n\taddr 2C:CF:67:12:34:56\n\tcurrent settings: powered secure-conn\n",
+                        "hci0:\tPrimary controller\n\taddr 02:00:00:AA:BB:01\n\tcurrent settings: powered secure-conn\n",
                         "",
                     )
                 if cmd == "hciconfig -a":
@@ -218,7 +218,7 @@ class TestBluetoothSessionAndFallback(unittest.TestCase):
 
         transport = FakePtyTransport(["Agent registered\n[bluetooth]# "], responder)
         session = BluetoothSession(
-            adapter_mac="2C:CF:67:12:34:56",
+            adapter_mac="02:00:00:AA:BB:01",
             transport_factory=lambda: transport,
             sleep_fn=lambda _: None,
             clock_fn=FakeClock(),
@@ -226,7 +226,7 @@ class TestBluetoothSessionAndFallback(unittest.TestCase):
         self.assertTrue(session.open())
         self.assertNotIn("agent off", transport.sent_commands)
         self.assertEqual(transport.sent_commands[0], "default-agent")
-        self.assertEqual(transport.sent_commands[1], "select 2C:CF:67:12:34:56")
+        self.assertEqual(transport.sent_commands[1], "select 02:00:00:AA:BB:01")
         session.close()
 
     def test_select_controller_returns_promptly_on_bluez582_gt_prompt(self) -> None:
@@ -237,19 +237,19 @@ class TestBluetoothSessionAndFallback(unittest.TestCase):
             if cmd == "default-agent":
                 return ["Default agent request successful\n[bluetoothctl]> "]
             if cmd.startswith("select "):
-                return ["select F0:40:AF:90:97:F9\r\n\x1b[0;94m[bluetoothctl]> \x1b[0m"]
+                return ["select 02:00:00:00:00:10\r\n\x1b[0;94m[bluetoothctl]> \x1b[0m"]
             return ["[bluetoothctl]> "]
 
         transport = FakePtyTransport(["Agent registered\r\n\x1b[0;94m[bluetoothctl]> \x1b[0m"], responder)
         session = BluetoothSession(
-            adapter_mac="F0:40:AF:90:97:F9",
+            adapter_mac="02:00:00:00:00:10",
             transport_factory=lambda: transport,
             sleep_fn=lambda _: None,
             clock_fn=clock,
         )
         self.assertTrue(session.open())
         t_before = clock.now
-        self.assertTrue(session.select_controller("F0:40:AF:90:97:F9"))
+        self.assertTrue(session.select_controller("02:00:00:00:00:10"))
         # Must complete on prompt match rather than stalling until the 2.5s timeout
         self.assertLess(clock.now - t_before, 0.5)
         session.close()
@@ -260,12 +260,12 @@ class TestBluetoothSessionAndFallback(unittest.TestCase):
                 return ["Default agent request successful\n[bluetooth]# "]
             if cmd.startswith("select "):
                 return [f"Controller {cmd.split()[1]} [default]\n[bluetooth]# "]
-            if cmd == "pair CB:0D:23:8C:C0:BC":
-                return ["Attempting to pair with CB:0D:23:8C:C0:BC\n", "Pairing successful\n[bluetooth]# "]
-            if cmd == "trust CB:0D:23:8C:C0:BC":
-                return ["Changing CB:0D:23:8C:C0:BC trust succeeded\n[bluetooth]# "]
-            if cmd == "connect CB:0D:23:8C:C0:BC":
-                return ["Attempting to connect to CB:0D:23:8C:C0:BC\n", "Connection successful\n[bluetooth]# "]
+            if cmd == "pair 02:11:22:33:AA:01":
+                return ["Attempting to pair with 02:11:22:33:AA:01\n", "Pairing successful\n[bluetooth]# "]
+            if cmd == "trust 02:11:22:33:AA:01":
+                return ["Changing 02:11:22:33:AA:01 trust succeeded\n[bluetooth]# "]
+            if cmd == "connect 02:11:22:33:AA:01":
+                return ["Attempting to connect to 02:11:22:33:AA:01\n", "Connection successful\n[bluetooth]# "]
             return ["[bluetooth]# "]
 
         transport = FakePtyTransport(["Agent registered\n[bluetooth]# "], responder)
@@ -275,7 +275,7 @@ class TestBluetoothSessionAndFallback(unittest.TestCase):
             bus="UART",
             powered=True,
             secure_conn=True,
-            address="2C:CF:67:12:34:56",
+            address="02:00:00:AA:BB:01",
         )
         btmgmt_calls: list[list[str]] = []
 
@@ -291,8 +291,8 @@ class TestBluetoothSessionAndFallback(unittest.TestCase):
         )
         res = pair_and_connect_with_fallback(
             adapter,
-            "CB:0D:23:8C:C0:BC",
-            device_name="Fintie Keyboard",
+            "02:11:22:33:AA:01",
+            device_name="Sample BLE Keyboard",
             session=session,
             runner=runner,
             sleep_fn=lambda _: None,
@@ -305,16 +305,16 @@ class TestBluetoothSessionAndFallback(unittest.TestCase):
         self.assertEqual(btmgmt_calls, [])
 
         cmds = transport.sent_commands
-        pair_idx = cmds.index("pair CB:0D:23:8C:C0:BC")
-        trust_idx = cmds.index("trust CB:0D:23:8C:C0:BC")
-        conn_idx = cmds.index("connect CB:0D:23:8C:C0:BC")
+        pair_idx = cmds.index("pair 02:11:22:33:AA:01")
+        trust_idx = cmds.index("trust 02:11:22:33:AA:01")
+        conn_idx = cmds.index("connect 02:11:22:33:AA:01")
         # Guarantee pair precedes trust, and trust precedes connect
         self.assertLess(pair_idx, trust_idx)
         self.assertLess(trust_idx, conn_idx)
         # Guarantee select <adapter_mac> precedes each operation
-        self.assertEqual(cmds[pair_idx - 1], "select 2C:CF:67:12:34:56")
-        self.assertEqual(cmds[trust_idx - 1], "select 2C:CF:67:12:34:56")
-        self.assertEqual(cmds[conn_idx - 1], "select 2C:CF:67:12:34:56")
+        self.assertEqual(cmds[pair_idx - 1], "select 02:00:00:AA:BB:01")
+        self.assertEqual(cmds[trust_idx - 1], "select 02:00:00:AA:BB:01")
+        self.assertEqual(cmds[conn_idx - 1], "select 02:00:00:AA:BB:01")
 
     def test_cache_expired_triggers_rescan_discovering_no_and_retry(self) -> None:
         sleeps: list[float] = []
@@ -325,49 +325,49 @@ class TestBluetoothSessionAndFallback(unittest.TestCase):
                 return ["Default agent request successful\n[bluetooth]# "]
             if cmd.startswith("select "):
                 return [f"Controller {cmd.split()[1]} [default]\n[bluetooth]# "]
-            if cmd == "pair CB:0D:23:8C:C0:BC":
+            if cmd == "pair 02:11:22:33:AA:01":
                 pair_attempts["count"] += 1
                 if pair_attempts["count"] == 1:
-                    return ["Device CB:0D:23:8C:C0:BC not available\n[bluetooth]# "]
+                    return ["Device 02:11:22:33:AA:01 not available\n[bluetooth]# "]
                 return ["Pairing successful\n[bluetooth]# "]
             if cmd == "scan le":
                 return [
                     "Discovery started\n",
-                    "[NEW] Device CB:0D:23:8C:C0:BC Fintie Keyboard\n",
+                    "[NEW] Device 02:11:22:33:AA:01 Sample BLE Keyboard\n",
                 ]
             if cmd == "scan off":
-                return ["[CHG] Controller 2C:CF:67:12:34:56 Discovering: no\nDiscovery stopped\n[bluetooth]# "]
+                return ["[CHG] Controller 02:00:00:AA:BB:01 Discovering: no\nDiscovery stopped\n[bluetooth]# "]
             return ["[bluetooth]# "]
 
         transport = FakePtyTransport(["Agent registered\n[bluetooth]# "], responder)
         session = BluetoothSession(
-            adapter_mac="2C:CF:67:12:34:56",
+            adapter_mac="02:00:00:AA:BB:01",
             transport_factory=lambda: transport,
             sleep_fn=sleeps.append,
             clock_fn=FakeClock(),
         )
         session.open()
         res, final_mac = session.pair_single(
-            "CB:0D:23:8C:C0:BC",
-            device_name="Fintie Keyboard",
+            "02:11:22:33:AA:01",
+            device_name="Sample BLE Keyboard",
             scan_mode="le",
             settle_seconds=0.8,
         )
         session.close()
 
         self.assertTrue(res.ok)
-        self.assertEqual(final_mac, "CB:0D:23:8C:C0:BC")
+        self.assertEqual(final_mac, "02:11:22:33:AA:01")
         self.assertEqual(pair_attempts["count"], 2)
         self.assertIn("scan le", transport.sent_commands)
         self.assertIn("scan off", transport.sent_commands)
         self.assertEqual(sleeps, [0.8])
         # Ensure second pair happens strictly after scan off
         scan_off_idx = transport.sent_commands.index("scan off")
-        second_pair_idx = len(transport.sent_commands) - 1 - transport.sent_commands[::-1].index("pair CB:0D:23:8C:C0:BC")
+        second_pair_idx = len(transport.sent_commands) - 1 - transport.sent_commands[::-1].index("pair 02:11:22:33:AA:01")
         self.assertGreater(second_pair_idx, scan_off_idx)
 
     def test_auto_sc_off_fallback_variable_mac_and_sc_on_restore(self) -> None:
-        # Simulate Logi K250: fails on SC:ON with AuthenticationCanceled, then advertises with changed MAC (11:6E)
+        # Simulate Fallback KB: fails on SC:ON with AuthenticationCanceled, then advertises with changed MAC (BB:02)
         phase_a_transport = FakePtyTransport(
             ["Agent registered\n[bluetooth]# "],
             lambda cmd: (
@@ -388,16 +388,16 @@ class TestBluetoothSessionAndFallback(unittest.TestCase):
                 if cmd == "default-agent"
                 else [f"Controller {cmd.split()[1]} [default]\n[bluetooth]# "]
                 if cmd.startswith("select ")
-                else ["Discovery started\n", "[NEW] Device C0:CE:78:6C:11:6E Logi K250\n"]
+                else ["Discovery started\n", "[NEW] Device 02:22:33:44:BB:02 Fallback KB\n"]
                 if cmd == "scan le"
-                else ["[CHG] Controller 2C:CF:67:12:34:56 Discovering: no\n[bluetooth]# "]
+                else ["[CHG] Controller 02:00:00:AA:BB:01 Discovering: no\n[bluetooth]# "]
                 if cmd == "scan off"
                 else ["Pairing successful\n[bluetooth]# "]
-                if cmd == "pair C0:CE:78:6C:11:6E"
-                else ["Changing C0:CE:78:6C:11:6E trust succeeded\n[bluetooth]# "]
-                if cmd == "trust C0:CE:78:6C:11:6E"
+                if cmd == "pair 02:22:33:44:BB:02"
+                else ["Changing 02:22:33:44:BB:02 trust succeeded\n[bluetooth]# "]
+                if cmd == "trust 02:22:33:44:BB:02"
                 else ["Connection successful\n[bluetooth]# "]
-                if cmd == "connect C0:CE:78:6C:11:6E"
+                if cmd == "connect 02:22:33:44:BB:02"
                 else ["[bluetooth]# "]
             ),
         )
@@ -410,7 +410,7 @@ class TestBluetoothSessionAndFallback(unittest.TestCase):
                 else [f"Controller {cmd.split()[1]} [default]\n[bluetooth]# "]
                 if cmd.startswith("select ")
                 else ["Connection successful\n[bluetooth]# "]
-                if cmd == "connect C0:CE:78:6C:11:6E"
+                if cmd == "connect 02:22:33:44:BB:02"
                 else ["[bluetooth]# "]
             ),
         )
@@ -435,7 +435,7 @@ class TestBluetoothSessionAndFallback(unittest.TestCase):
             if args == ["dmesg"]:
                 return CommandResult(
                     0,
-                    "[ 142.8] Bluetooth: hci0: unexpected SMP command 0x0e from C0:CE:78:6C:11:6D\n",
+                    "[ 142.8] Bluetooth: hci0: unexpected SMP command 0x0e from 02:22:33:44:BB:01\n",
                     "",
                 )
             return CommandResult(0, "", "")
@@ -446,14 +446,14 @@ class TestBluetoothSessionAndFallback(unittest.TestCase):
             bus="UART",
             powered=True,
             secure_conn=True,
-            address="2C:CF:67:12:34:56",
+            address="02:00:00:AA:BB:01",
         )
         progress: list[str] = []
 
         res = pair_and_connect_with_fallback(
             adapter,
-            "C0:CE:78:6C:11:6D",
-            device_name="Logi K250",
+            "02:22:33:44:BB:01",
+            device_name="Fallback KB",
             session_factory=session_factory,
             progress_cb=progress.append,
             runner=runner,
@@ -470,11 +470,11 @@ class TestBluetoothSessionAndFallback(unittest.TestCase):
         restart_idx = sys_calls.index(["sudo", "-n", "systemctl", "restart", "bluetooth.service"])
         self.assertLess(sc_off_idx, sc_on_idx)
         self.assertLess(sc_on_idx, restart_idx)
-        # Verify Phase B tracked changed MAC 11:6E, ran pair -> trust, and deferred connect until after sync
+        # Verify Phase B tracked changed MAC BB:02, ran pair -> trust, and deferred connect until after sync
         b_cmds = phase_b_transport.sent_commands
-        self.assertLess(b_cmds.index("pair C0:CE:78:6C:11:6E"), b_cmds.index("trust C0:CE:78:6C:11:6E"))
-        self.assertNotIn("connect C0:CE:78:6C:11:6E", b_cmds)
-        self.assertIn("connect C0:CE:78:6C:11:6E", post_sync_transport.sent_commands)
+        self.assertLess(b_cmds.index("pair 02:22:33:44:BB:02"), b_cmds.index("trust 02:22:33:44:BB:02"))
+        self.assertNotIn("connect 02:22:33:44:BB:02", b_cmds)
+        self.assertIn("connect 02:22:33:44:BB:02", post_sync_transport.sent_commands)
 
     def test_sc_on_always_restored_even_when_fallback_raises_exception(self) -> None:
         phase_a_transport = FakePtyTransport(
@@ -524,14 +524,14 @@ class TestBluetoothSessionAndFallback(unittest.TestCase):
             bus="UART",
             powered=True,
             secure_conn=True,
-            address="2C:CF:67:12:34:56",
+            address="02:00:00:AA:BB:01",
         )
 
         with self.assertRaises(RuntimeError):
             pair_and_connect_with_fallback(
                 adapter,
-                "C0:CE:78:6C:11:6D",
-                device_name="Logi K250",
+                "02:22:33:44:BB:01",
+                device_name="Fallback KB",
                 session_factory=session_factory,
                 runner=runner,
                 sleep_fn=lambda _: None,
@@ -550,15 +550,15 @@ class TestBluetoothSessionAndFallback(unittest.TestCase):
                 return [f"Controller {cmd.split()[1]} [default]\n[bluetooth]# "]
             if cmd == "devices":
                 return [
-                    "Device C0:CE:78:6C:11:6E Logi K250\n"
-                    "Device CB:0D:23:8C:C0:BC Fintie Keyboard\n"
+                    "Device 02:22:33:44:BB:02 Fallback KB\n"
+                    "Device 02:11:22:33:AA:01 Sample BLE Keyboard\n"
                     "Device 99:88:77:66:55:44 Unpaired Beacon\n"
                     "[bluetooth]# "
                 ]
-            if cmd == "info C0:CE:78:6C:11:6E":
+            if cmd == "info 02:22:33:44:BB:02":
                 return [
-                    "Device C0:CE:78:6C:11:6E (random)\n"
-                    "\tName: Logi K250\n"
+                    "Device 02:22:33:44:BB:02 (random)\n"
+                    "\tName: Fallback KB\n"
                     "\tIcon: input-keyboard\n"
                     "\tPaired: yes\n"
                     "\tBonded: yes\n"
@@ -566,10 +566,10 @@ class TestBluetoothSessionAndFallback(unittest.TestCase):
                     "\tConnected: no\n"
                     "[bluetooth]# "
                 ]
-            if cmd == "info CB:0D:23:8C:C0:BC":
+            if cmd == "info 02:11:22:33:AA:01":
                 return [
-                    "Device CB:0D:23:8C:C0:BC (random)\n"
-                    "\tName: Fintie Keyboard\n"
+                    "Device 02:11:22:33:AA:01 (random)\n"
+                    "\tName: Sample BLE Keyboard\n"
                     "\tIcon: input-keyboard\n"
                     "\tPaired: yes\n"
                     "\tBonded: yes\n"
@@ -585,27 +585,27 @@ class TestBluetoothSessionAndFallback(unittest.TestCase):
                     "\tConnected: no\n"
                     "[bluetooth]# "
                 ]
-            if cmd == "disconnect CB:0D:23:8C:C0:BC":
+            if cmd == "disconnect 02:11:22:33:AA:01":
                 return ["Successful disconnected\n[bluetooth]# "]
-            if cmd == "remove C0:CE:78:6C:11:6E":
+            if cmd == "remove 02:22:33:44:BB:02":
                 return ["Device has been removed\n[bluetooth]# "]
             return ["[bluetooth]# "]
 
         transport = FakePtyTransport(["Agent registered\n[bluetooth]# "], responder)
         session = BluetoothSession(
-            adapter_mac="2C:CF:67:12:34:56",
+            adapter_mac="02:00:00:AA:BB:01",
             transport_factory=lambda: transport,
             sleep_fn=lambda _: None,
             clock_fn=FakeClock(),
         )
         paired = session.list_paired_devices()
-        self.assertEqual([d.mac for d in paired], ["CB:0D:23:8C:C0:BC", "C0:CE:78:6C:11:6E"])
+        self.assertEqual([d.mac for d in paired], ["02:11:22:33:AA:01", "02:22:33:44:BB:02"])
         self.assertTrue(paired[0].connected)
         self.assertEqual(paired[0].kind, "KB")
 
-        disc = session.disconnect("CB:0D:23:8C:C0:BC")
+        disc = session.disconnect("02:11:22:33:AA:01")
         self.assertTrue(disc.ok)
-        rem = session.remove("C0:CE:78:6C:11:6E")
+        rem = session.remove("02:22:33:44:BB:02")
         self.assertTrue(rem.ok)
         session.close()
 
@@ -619,25 +619,25 @@ class TestBluetoothSessionAndFallback(unittest.TestCase):
                     "\r   \rDefault agent request successful\r\n\x1b[0;94m[bluetoothctl]> \x1b[0m",
                 ]
             if cmd.startswith("select "):
-                return ["select F0:40:AF:90:97:F9\r\n[bluetoothctl]> "]
+                return ["select 02:00:00:00:00:10\r\n[bluetoothctl]> "]
             if cmd == "scan off":
                 return [
                     "scan off\r\nDiscovery stopped\r\n[bluetoothctl]> ",
-                    "[CHG] Controller F0:40:AF:90:97:F9 Discovering: no\r\n[bluetoothctl]> ",
+                    "[CHG] Controller 02:00:00:00:00:10 Discovering: no\r\n[bluetoothctl]> ",
                 ]
             return ["[bluetoothctl]> "]
 
         transport = FakePtyTransport(["Agent registered\r\n[bluetoothctl]> "], responder)
         sleeps: list[float] = []
         session = BluetoothSession(
-            adapter_mac="F0:40:AF:90:97:F9",
+            adapter_mac="02:00:00:00:00:10",
             transport_factory=lambda: transport,
             sleep_fn=sleeps.append,
             clock_fn=FakeClock(),
         )
         self.assertTrue(session.open())
         # Both chunks of default-agent response must have been consumed before select
-        self.assertEqual(transport.sent_commands[:2], ["default-agent", "select F0:40:AF:90:97:F9"])
+        self.assertEqual(transport.sent_commands[:2], ["default-agent", "select 02:00:00:00:00:10"])
         self.assertTrue(session.stop_scan(settle_seconds=0.8))
         # Both Discovery stopped AND Discovering: no chunks must have been consumed
         self.assertEqual(transport._queue, [])
@@ -652,13 +652,13 @@ class TestBluetoothSessionAndFallback(unittest.TestCase):
                 return ["[bluetoothctl]> "]
             if cmd == "scan le":
                 return [
-                    "Discovery started\n[NEW] Device CB:0D:23:8C:C0:BC Fintie Keyboard\n[bluetoothctl]> "
+                    "Discovery started\n[NEW] Device 02:11:22:33:AA:01 Sample BLE Keyboard\n[bluetoothctl]> "
                 ]
             if cmd == "scan off":
-                return ["Discovery stopped\n[CHG] Controller F0:40:AF:90:97:F9 Discovering: no\n[bluetoothctl]> "]
-            if cmd == "pair CB:0D:23:8C:C0:BC":
+                return ["Discovery stopped\n[CHG] Controller 02:00:00:00:00:10 Discovering: no\n[bluetoothctl]> "]
+            if cmd == "pair 02:11:22:33:AA:01":
                 return [
-                    "Attempting to pair with CB:0D:23:8C:C0:BC\n",
+                    "Attempting to pair with 02:11:22:33:AA:01\n",
                     "[agent] Authorize service 00001812-0000-1000-8000-00805f9b34fb (yes/no): ",
                 ]
             if cmd == "yes":
@@ -667,7 +667,7 @@ class TestBluetoothSessionAndFallback(unittest.TestCase):
 
         transport = FakePtyTransport(["Agent registered\n[bluetoothctl]> "], responder)
         session = BluetoothSession(
-            adapter_mac="F0:40:AF:90:97:F9",
+            adapter_mac="02:00:00:00:00:10",
             transport_factory=lambda: transport,
             sleep_fn=lambda _: None,
             clock_fn=FakeClock(),
@@ -675,16 +675,16 @@ class TestBluetoothSessionAndFallback(unittest.TestCase):
         session.open()
         # Event arriving in the same chunk as Discovery started must NOT be dropped
         found = session.rescan_for_target(
-            "CB:0D:23:8C:C0:BC",
-            device_name="Fintie Keyboard",
+            "02:11:22:33:AA:01",
+            device_name="Sample BLE Keyboard",
             mode="le",
             settle_seconds=0.0,
         )
-        self.assertEqual(found, "CB:0D:23:8C:C0:BC")
+        self.assertEqual(found, "02:11:22:33:AA:01")
 
-        res, mac = session.pair_single("CB:0D:23:8C:C0:BC", allow_rescan=False, settle_seconds=0.0)
+        res, mac = session.pair_single("02:11:22:33:AA:01", allow_rescan=False, settle_seconds=0.0)
         self.assertTrue(res.ok)
-        self.assertEqual(mac, "CB:0D:23:8C:C0:BC")
+        self.assertEqual(mac, "02:11:22:33:AA:01")
         self.assertIn("yes", transport.sent_commands)
         session.close()
 
@@ -722,22 +722,22 @@ class TestBluetoothSessionAndFallback(unittest.TestCase):
             lambda cmd: (
                 ["Default agent request successful\n[bluetoothctl]> "]
                 if cmd == "default-agent"
-                else ["Discovery started\n[NEW] Device C0:CE:78:6C:11:6F Logi K250\n"]
+                else ["Discovery started\n[NEW] Device 02:22:33:44:BB:03 Fallback KB\n"]
                 if cmd == "scan le"
-                else ["[CHG] Controller F0:40:AF:90:97:F9 Discovering: no\n[bluetoothctl]> "]
+                else ["[CHG] Controller 02:00:00:00:00:10 Discovering: no\n[bluetoothctl]> "]
                 if cmd == "scan off"
                 else ["Pairing successful\n[bluetoothctl]> "]
-                if cmd == "pair C0:CE:78:6C:11:6F"
+                if cmd == "pair 02:22:33:44:BB:03"
                 else ["trust succeeded\n[bluetoothctl]> "]
-                if cmd == "trust C0:CE:78:6C:11:6F"
+                if cmd == "trust 02:22:33:44:BB:03"
                 else ["Connection successful\n[bluetoothctl]> "]
-                if cmd == "connect C0:CE:78:6C:11:6F"
+                if cmd == "connect 02:22:33:44:BB:03"
                 else ["[bluetoothctl]> "]
             ),
         )
 
         ext_session = BluetoothSession(
-            adapter_mac="F0:40:AF:90:97:F9",
+            adapter_mac="02:00:00:00:00:10",
             transport_factory=lambda: tr_a,
             sleep_fn=lambda _: None,
             clock_fn=FakeClock(),
@@ -755,7 +755,7 @@ class TestBluetoothSessionAndFallback(unittest.TestCase):
             bus="UART",
             powered=True,
             secure_conn=True,
-            address="F0:40:AF:90:97:F9",
+            address="02:00:00:00:00:10",
         )
         tr_c = TrackingTransport(
             "C",
@@ -764,7 +764,7 @@ class TestBluetoothSessionAndFallback(unittest.TestCase):
                 ["Default agent request successful\n[bluetoothctl]> "]
                 if cmd == "default-agent"
                 else ["Connection successful\n[bluetoothctl]> "]
-                if cmd == "connect C0:CE:78:6C:11:6F"
+                if cmd == "connect 02:22:33:44:BB:03"
                 else ["[bluetoothctl]> "]
             ),
         )
@@ -783,8 +783,8 @@ class TestBluetoothSessionAndFallback(unittest.TestCase):
 
         res = pair_and_connect_with_fallback(
             adapter,
-            "C0:CE:78:6C:11:6F",
-            device_name="Logi K250",
+            "02:22:33:44:BB:03",
+            device_name="Fallback KB",
             session=ext_session,
             session_factory=make_fb_session,
             runner=runner,
@@ -804,18 +804,18 @@ class TestBluetoothSessionAndFallback(unittest.TestCase):
                 return ["Default agent request successful\n[bluetoothctl]> "]
             if cmd.startswith("select "):
                 return ["[bluetoothctl]> "]
-            if cmd == "disconnect C0:CE:78:6C:11:70":
-                return ["[CHG] Device C0:CE:78:6C:11:70 Connected: no\n[bluetoothctl]> "]
+            if cmd == "disconnect 02:22:33:44:BB:04":
+                return ["[CHG] Device 02:22:33:44:BB:04 Connected: no\n[bluetoothctl]> "]
             return ["[bluetoothctl]> "]
 
         transport = FakePtyTransport(["Agent registered\n[bluetoothctl]> "], responder)
         session = BluetoothSession(
-            adapter_mac="F0:40:AF:90:97:F9",
+            adapter_mac="02:00:00:00:00:10",
             transport_factory=lambda: transport,
             sleep_fn=lambda _: None,
             clock_fn=FakeClock(),
         )
-        res = session.disconnect("C0:CE:78:6C:11:70")
+        res = session.disconnect("02:22:33:44:BB:04")
         session.close()
         self.assertTrue(res.ok)
         self.assertEqual(res.message, "Disconnected")
@@ -828,14 +828,14 @@ class TestBluetoothSessionAndFallback(unittest.TestCase):
                 return ["Default agent request successful\n[bluetoothctl]> "]
             if cmd.startswith("select "):
                 return ["[bluetoothctl]> "]
-            if cmd == "pair 13:08:AC:00:03:E9":
+            if cmd == "pair 02:33:44:55:CC:02":
                 attempts["n"] += 1
                 if attempts["n"] <= 2:
                     return ["Failed to pair: org.bluez.Error.ConnectionAttemptFailed\n[bluetoothctl]> "]
                 return ["Pairing successful\n[bluetoothctl]> "]
-            if cmd == "trust 13:08:AC:00:03:E9":
-                return ["Changing 13:08:AC:00:03:E9 trust succeeded\n[bluetoothctl]> "]
-            if cmd == "connect 13:08:AC:00:03:E9":
+            if cmd == "trust 02:33:44:55:CC:02":
+                return ["Changing 02:33:44:55:CC:02 trust succeeded\n[bluetoothctl]> "]
+            if cmd == "connect 02:33:44:55:CC:02":
                 return ["Connection successful\n[bluetoothctl]> "]
             return ["[bluetoothctl]> "]
 
@@ -849,7 +849,7 @@ class TestBluetoothSessionAndFallback(unittest.TestCase):
             bus="UART",
             powered=True,
             secure_conn=True,
-            address="F0:40:AF:90:97:F9",
+            address="02:00:00:00:00:10",
         )
         session = BluetoothSession(
             adapter_mac=adapter.address,
@@ -859,8 +859,8 @@ class TestBluetoothSessionAndFallback(unittest.TestCase):
         )
         res = pair_and_connect_with_fallback(
             adapter,
-            "13:08:AC:00:03:E9",
-            device_name="SC-Mouse1585",
+            "02:33:44:55:CC:02",
+            device_name="Sample BLE Mouse",
             session=session,
             runner=lambda args, timeout: (sys_calls.append(args), CommandResult(0, "", ""))[1],
             sleep_fn=sleeps.append,
