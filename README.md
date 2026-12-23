@@ -34,7 +34,7 @@ M5Stack CardputerZero（Raspberry Pi Compute Module Zero / Raspberry Pi OS）に
 CardputerZero 上で `.deb` パッケージをインストールする。
 
 ```bash
-sudo apt install ./babyblue_0.1.0_all.deb
+sudo apt install ./babyblue_0.1.1_all.deb
 ```
 
 導入時に `APPLaunch.service` が自動再起動され、ホーム画面に **`BabyBlue`** アイコンが表示される。
@@ -82,7 +82,7 @@ CardputerZero 実機（または Debian 系 Linux 環境）上での `.deb` パ�
 
 ```bash
 bash scripts/build_deb.sh
-# -> dist/babyblue_0.1.0_all.deb が生成される
+# -> dist/babyblue_0.1.1_all.deb が生成される
 ```
 
 ## 関連文書

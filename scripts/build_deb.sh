@@ -30,7 +30,7 @@ install -d -m 0755 "$PKG_ROOT/usr/share/APPLaunch/applications"
 install -m 0644 "$REPO_ROOT/system/babyblue.desktop" "$PKG_ROOT/usr/share/APPLaunch/applications/babyblue.desktop"
 
 install -d -m 0755 "$PKG_ROOT/usr/share/APPLaunch/share/images"
-install -m 0644 "$REPO_ROOT/system/babyblue_100.png" "$PKG_ROOT/usr/share/APPLaunch/share/images/babyblue_100.png"
+install -m 0644 "$REPO_ROOT/assets/babyblue_100.png" "$PKG_ROOT/usr/share/APPLaunch/share/images/babyblue_100.png"
 
 # Copyright / License
 install -d -m 0755 "$PKG_ROOT/usr/share/doc/${PKG_NAME}"
